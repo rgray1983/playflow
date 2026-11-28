@@ -4,7 +4,7 @@ Agreed with Richie on October 27, 2026. This is the ordered checklist for the fi
 
 Only the current item is active. Record implementation, verification and remaining external activation separately. A passing automated test is not proof of hardware, inbox delivery or an unattended scheduler run.
 
-## 1. Finish email automation — IN PROGRESS
+## 1. Finish email automation — COMPLETE FOR PREVIEW TESTING
 
 - [x] Verified shared sending domain and test delivery to extngraphics@gmail.com (owner-confirmed).
 - [x] Branded hold, confirmation and reminder emails, plain-text fallback and separate private/shareable links.
@@ -19,13 +19,13 @@ Only the current item is active. Record implementation, verification and remaini
 - [x] Automated expiration, cancellation, changed-recipient, lost-response and immutable-retry checks.
 - [x] Verify Palmetto’s chosen reply inbox (current database state confirmed).
 - [x] Confirm that Reply on a newly received message targets the business inbox (owner-confirmed).
-- [ ] Confirm a sent reply actually arrives in the business inbox.
+- [x] Confirm a sent reply actually arrives in the business inbox (owner sent and received the reply).
 - [x] Register the Resend webhook and preview signing secret with the owner-approved project access key; verify signed callbacks, rejected bad signatures and staff authentication.
 - [x] Observe real provider delivery outcomes from newly sent holds, confirmations and an unattended reminder.
 - [x] Cancel a confirmed test booking before its reminder: owner observed no email; worker retired it as BOOKING_CHANGED with zero attempts/provider events.
 - [x] Correct a hosting parent's contact email before a reminder: worker retired the old-address reminder as BOOKING_CHANGED with zero attempts/provider events.
 - [x] Accept the corrected-address replacement reminder in the owner's alternate inbox after the contact-edit fix (owner receipt and DELIVERED, one attempt; original address remained cancelled with zero attempts).
-- [ ] Complete inbox acceptance for expired holds with an approved test inbox.
+- [x] Complete inbox acceptance for expired holds: owner saw Hold expired with no additional emails; database confirms no payment, no confirmation, and no confirmation/reminder messages.
 
 Implementation validation: 463 automated tests, changed-source lint and the production build pass. Owner-created bookings and explicit short reminder tests supplied the real inbox acceptance; these observations are recorded separately from automated tests.
 
@@ -37,7 +37,9 @@ Provider activation: Richie explicitly approved a dedicated Vercel project acces
 
 Contact correction found during acceptance: the old address was protected, but staff contact edits did not prepare a replacement reminder. Staff email corrections now retire unattempted reminders to the old address and prepare eligible future reminders for the corrected contact in the same audited transaction. No confirmation is resent. Normal reminder timing, deposit/agreement gates, test-recipient policy, verified reply requirements and suppression remain in effect. A reminder cancelled only because of a prior contact change can be reused when returning to that address only if it has zero attempts; sent/attempted/manual cancellations remain closed. The owner repeated the contact edit after deployment. A replacement for the corrected address was created automatically, then delivered once during a shortened unattended reminder test. Its signed sent/delivered callbacks match the owner's inbox receipt; the old-address reminder remains cancelled with zero attempts.
 
-## 2. Finish booking changes and cancellation rules — QUEUED
+Email acceptance completed November 27: the owner sent a real reply and received it in the business inbox. A fresh signed booking was left unpaid and its test hold deadline shortened. After that deadline, the parent portal showed Hold expired with no deposit checkout; the database retained an unconfirmed unpaid booking with one delivered hold and zero confirmation/reminder messages. No additional email reached the owner. Item 1 is complete for the current preview; production activation, permanent URLs and live-recipient launch controls remain item 11.
+
+## 2. Finish booking changes and cancellation rules — NEXT
 
 - [ ] Blackout dates/closures.
 - [ ] Rescheduling with fresh availability, setup and overlap checks.
