@@ -4,6 +4,7 @@ import {hasPermission} from "@/lib/auth/permissions";
 import {FormError,signingHash} from "@/lib/waivers/signing";
 import {profileFields,childFields,checkVersion,updateChildRecord} from "@/lib/parent/profile";
 import {recordId,visitRequestId} from "@/lib/visits/service";
+import {refreshParentReminders} from "@/lib/communications/contact-reminders";
 type Staff={tenantId:string;employeeId:string;name:string;accessRole:string};
 const equal=(a:unknown,b:unknown)=>a instanceof Date||b instanceof Date?(a instanceof Date?a.toISOString():a)===(b instanceof Date?b.toISOString():b):a===b;
 export function changedFields(before:Record<string,unknown>,after:Record<string,unknown>){return Object.keys(after).filter(key=>!equal(before[key],after[key]));}
@@ -29,6 +30,7 @@ export async function editStaffFamily(tx:Prisma.TransactionClient,staff:Staff,fa
   let email=parent.email;if(body.email!==undefined){if(body.email!==null&&(typeof body.email!=="string"||body.email.length>254))throw new FormError("Enter a valid contact email.");email=typeof body.email==="string"?body.email.trim().toLowerCase()||null:null;if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new FormError("Enter a valid contact email.");}
   fields=changedFields(parent,{...data,email});memberId=parent.id;
   if(fields.length)await tx.parent.update({where:{id:parent.id,tenantId:staff.tenantId,familyId},data:{...data,email,...(email!==parent.email?{familyClaimHash:null,familyClaimExpiresAt:null}:{})}});
+  if(email!==parent.email)await refreshParentReminders(tx,staff.tenantId,parent.id,email);
  }else if(body.action==="child-update"){
   const data=childFields(body);allowed(body,["action","requestId","updatedAt","childId",...Object.keys(data)]);
   const child=await tx.child.findFirst({where:{id:recordId(body.childId,"a child"),tenantId:staff.tenantId,familyId}});if(!child)throw new FormError("Child not found in this family.",404);if(!child.active)throw new FormError("This child is archived. Restore the child before editing.",409);checkVersion(body.updatedAt,child.updatedAt);

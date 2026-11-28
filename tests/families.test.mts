@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import {beforeEach,test} from 'node:test';
+import {beforeEach,mock,test} from 'node:test';
 import {randomUUID} from 'node:crypto';
-import {editStaffFamily} from '../src/lib/families/changes';
+let reminderRefreshes:any[]=[];
+mock.module('../src/lib/communications/contact-reminders.ts',{namedExports:{refreshParentReminders:async(...args:any[])=>{reminderRefreshes.push(args);}}});
+const {editStaffFamily}=await import('../src/lib/families/changes');
 import {familyDirectoryQuery,listFamilies,readFamily} from '../src/lib/families/queries';
 import {hasPermission} from '../src/lib/auth/permissions';
 let family:any,parent:any,child:any,changes:any[],coverage:string,guest:string,failAudit:boolean;
@@ -31,9 +33,15 @@ test('family role permissions allow desk corrections and reserve internal notes 
  await save(body,{...staff,accessRole:'MANAGER'});assert.equal(family.notes,'Changed');
 });
 test('contact email corrections preserve authentication and cancel unused family claims',async()=>{
+ reminderRefreshes=[];
  await save(parentBody({email:' NEW@example.invalid '}));assert.equal(parent.email,'new@example.invalid');assert.equal(parent.authUserId,'auth-original');assert.equal(parent.familyClaimHash,null);assert.equal(parent.familyClaimExpiresAt,null);
+ assert.equal(reminderRefreshes.length,1);assert.deepEqual(reminderRefreshes[0].slice(1),['tenant','parent','new@example.invalid']);
  assert.equal(changes[0].actorId,'employee');assert.ok(changes[0].changedFields.includes('email'));assert.equal(changes[0].email,undefined);assert.equal(changes[0].phone,undefined);
  await rejected(save(parentBody({email:'invalid'})),400);await save(parentBody({email:''}));assert.equal(parent.email,null);
+});
+test('unchanged contacts and identical edit replays do not prepare additional reminders',async()=>{
+ reminderRefreshes=[];await save(parentBody());assert.equal(reminderRefreshes.length,0);
+ const body=parentBody({email:'new@example.invalid'});await save(body);await save(body);assert.equal(reminderRefreshes.length,1);
 });
 test('family edits reject cross-business, cross-family and protected ownership fields',async()=>{
  await rejected(save(parentBody(),{...staff,tenantId:'other'}),404);

@@ -12,24 +12,30 @@ Only the current item is active. Record implementation, verification and remaini
 - [x] Test-recipient controls and retry/deduplication guards. Owner enabled automatic eligibility for saved contacts within each business on October 27; parent-by-parent inbox approval is not required.
 - [x] Authenticated no-send scheduler configuration check and controlled processor failure response.
 - [x] Choose and configure Vercel durable per-message jobs for the active preview, with scoped claims, durable wakeups and retries.
-- [ ] Observe the hosted one-minute timer check and an actual unattended reminder delivery.
+- [x] Observe the hosted one-minute timer check and an actual unattended reminder delivery (November 27 owner inbox acceptance and database/provider records).
 - [x] Per-business reply-inbox verification, frozen Reply-To headers and live-delivery gate.
 - [x] Signed provider event processing, duplicate/out-of-order protection, delivery states, suppression and staff alerts.
 - [x] Scheduled processor success/failure timestamps and visible activation status.
 - [x] Automated expiration, cancellation, changed-recipient, lost-response and immutable-retry checks.
 - [x] Verify Palmetto’s chosen reply inbox (current database state confirmed).
-- [ ] Accept an actual reply from a newly sent test message.
+- [x] Confirm that Reply on a newly received message targets the business inbox (owner-confirmed).
+- [ ] Confirm a sent reply actually arrives in the business inbox.
 - [x] Register the Resend webhook and preview signing secret with the owner-approved project access key; verify signed callbacks, rejected bad signatures and staff authentication.
-- [ ] Observe real provider delivery outcomes from a newly sent test booking message.
-- [ ] Complete inbox acceptance for expiration, cancellation and changed-recipient scenarios with the approved test inbox.
+- [x] Observe real provider delivery outcomes from newly sent holds, confirmations and an unattended reminder.
+- [x] Cancel a confirmed test booking before its reminder: owner observed no email; worker retired it as BOOKING_CHANGED with zero attempts/provider events.
+- [x] Correct a hosting parent's contact email before a reminder: worker retired the old-address reminder as BOOKING_CHANGED with zero attempts/provider events.
+- [ ] Accept the corrected-address replacement reminder in the owner's alternate inbox after the contact-edit fix.
+- [ ] Complete inbox acceptance for expired holds with an approved test inbox.
 
-Implementation validation: 456 automated tests, changed-source lint and the production build pass. No email was sent by the agent during these changes. Provider/scheduler activation and signed-in acceptance remain separate checks.
+Implementation validation: 463 automated tests, changed-source lint and the production build pass. Owner-created bookings and explicit short reminder tests supplied the real inbox acceptance; these observations are recorded separately from automated tests.
 
 Done when booking notifications and reminders reach the approved inbox reliably without staff activity, replies go to the correct business, and delivery failures are visible. Change/cancellation message types are completed with item 2.
 
-Scheduling choice: Vercel durable workflows are configured for the active preview. A worker sleeps until its message is due and rechecks booking state before each attempt; this avoids promoting the app simply to enable production-only native Cron. Hosted wakeup and email acceptance are still unchecked. A one-minute no-email timer check and scheduling recovery controls are in Communications settings.
+Scheduling choice: Vercel durable workflows are configured for the active preview. A worker sleeps until its message is due and rechecks booking state before each attempt; this avoids promoting the app simply to enable production-only native Cron. The hosted one-minute check passed, and an unattended reminder arrived about five seconds after its shortened test schedule. A one-minute no-email timer check and scheduling recovery controls are in Communications settings.
 
-Provider activation: Richie explicitly approved a dedicated Vercel project access key in Resend’s private webhook URL. The active preview callback is enabled for sent/delivered/delayed/failed/bounced/suppressed/complained events; its signing secret is stored as a sensitive branch-preview variable. Runtime checks returned 200 for a valid signed connection packet, 403 for unsigned/tampered packets, and 401/SIGN_IN_REQUIRED for staff settings with only the outer access key. The connection packet was an unsupported test type and recorded no fabricated delivery event. No real email was sent. Real provider delivery, the hosted timer check and a fresh booking/reminder still need acceptance. The earlier unapproved key was revoked; the newly approved dedicated key remains active for this integration.
+Provider activation: Richie explicitly approved a dedicated Vercel project access key in Resend’s private webhook URL. The active preview callback is enabled for sent/delivered/delayed/failed/bounced/suppressed/complained events; its signing secret is stored as a sensitive branch-preview variable. Runtime checks returned 200 for a valid signed connection packet, 403 for unsigned/tampered packets, and 401/SIGN_IN_REQUIRED for staff settings with only the outer access key. Actual provider delivery callbacks now match owner-received booking emails and the unattended reminder. The earlier unapproved key was revoked; the newly approved dedicated key remains active for this integration.
+
+Contact correction found during acceptance: the old address was protected, but staff contact edits did not prepare a replacement reminder. Staff email corrections now retire unattempted reminders to the old address and prepare eligible future reminders for the corrected contact in the same audited transaction. No confirmation is resent. Normal reminder timing, deposit/agreement gates, test-recipient policy, verified reply requirements and suppression remain in effect. A reminder cancelled only because of a prior contact change can be reused when returning to that address only if it has zero attempts; sent/attempted/manual cancellations remain closed. The already-completed test edit needs a fresh preparation or edit before testing replacement delivery.
 
 ## 2. Finish booking changes and cancellation rules — QUEUED
 
