@@ -31,6 +31,7 @@ function serializeParty(party: {
   packageName: string | null;
   guestOfHonor: string | null;
   notes: string | null;
+  bookingRevision: number;
 }) {
   return {
     id: party.id,
@@ -42,6 +43,7 @@ function serializeParty(party: {
     packageName: party.packageName,
     guestOfHonor: party.guestOfHonor,
     notes: party.notes ?? "",
+    bookingRevision: party.bookingRevision,
   };
 }
 
@@ -62,7 +64,7 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({
       event: serializeParty(party),
       form:tenantForms(await prisma.tenant.findUniqueOrThrow({where:{id:party.tenantId}}))?.liability??null,
-    });
+    }, {headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
   } catch (error) {
     return jsonError(error, "Unable to load RSVP event.");
   }
@@ -88,6 +90,7 @@ export async function POST(request: Request, { params }: Params) {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id = ${found.tenantId} FOR UPDATE`);
       const party=await tx.party.findUniqueOrThrow({where:{id:found.id}});
       if(["CANCELLED","COMPLETED"].includes(party.status)||(party.status==="PENDING"&&party.confirmationExpiresAt&&party.confirmationExpiresAt.getTime()<=Date.now()))throw new FormError("This party is no longer accepting RSVPs.",410);
+      if(!Number.isInteger(body.bookingRevision)||body.bookingRevision!==party.bookingRevision)throw new FormError("Party details changed. Refresh the invitation and review the new date and time before responding.",409);
       if(party.familyId&&!await tx.family.findFirst({where:{id:party.familyId,tenantId:party.tenantId,status:"ACTIVE"},select:{id:true}}))throw new FormError("This party is no longer accepting RSVPs. Contact the venue.",410);
       const tenant=await tx.tenant.findUniqueOrThrow({where:{id:party.tenantId}});
       const form=tenantForms(tenant)?.liability;

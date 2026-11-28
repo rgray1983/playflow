@@ -30,7 +30,7 @@ export function clockMinutes(instant: Date | string, timezone: string) {
 export function formatClock(instant: Date | string, timezone: string) {
   return new Date(instant).toLocaleTimeString("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" });
 }
-export type CalendarBooking = { setupStartsAt?: string | null; id: string; startTime: string; endTime: string; title: string; eventTypeName: string; color: string; eventNumber: string | null; status: string; packageName: string | null; depositStatus: string; balanceDue: number };
+export type CalendarBooking = { closure?: boolean; setupStartsAt?: string | null; id: string; startTime: string; endTime: string; title: string; eventTypeName: string; color: string; eventNumber: string | null; status: string; packageName: string | null; depositStatus: string; balanceDue: number };
 export function visibleBooking(event: {status: string; confirmationExpiresAt?: Date | string | null}, now = new Date()) {
   return event.status !== "CANCELLED" && !(event.status === "PENDING" && event.confirmationExpiresAt && new Date(event.confirmationExpiresAt).getTime() <= now.getTime());
 }

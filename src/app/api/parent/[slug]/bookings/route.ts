@@ -1,3 +1,4 @@
+import {cancelParentHold} from "@/lib/booking/changes";
 import {tenantForms} from "@/lib/operations/settings";
 import {assertNoPendingPayment} from "@/lib/payments/pending";
 import { NextResponse } from "next/server";
@@ -43,8 +44,7 @@ async function handlePOST(request:Request,context:Params){
       if(party.status==="CANCELLED")return;
       await assertNoPendingPayment(tx,tenant.id,[`party:${party.id}`]);
       if(party.status!=="PENDING"||party.depositStatus!=="PENDING"||party.payments.length>0)throw new FormError("Contact the venue to cancel a confirmed or paid booking.",409);
-      await tx.party.update({where:{id:party.id},data:{status:"CANCELLED",workflowStep:"CANCELLED"}});
-      await tx.eventTimelineItem.create({data:{tenantId:tenant.id,partyId:party.id,title:"Pending booking cancelled by parent",body:"The unpaid temporary hold was released.",icon:"×"}});
+      try{await cancelParentHold(tx,tenant.id,party,currentParent);}catch(error){if(error instanceof BookingError)throw new FormError(error.message,error.status);throw error;}
     });
     return NextResponse.json({cancelled:true});
   }

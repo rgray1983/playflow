@@ -1,5 +1,6 @@
 "use client";
 
+import BookingClosures from "@/components/booking/BookingClosures";
 import StaffName from "@/components/StaffName";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -7,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addDays, weekDays, localDay, parseDay, formatClock, segmentsForWeek, layoutSegments, type CalendarBooking } from "@/lib/calendar/dates";
 
 type EventTypeOption = { id: string; name: string; color: string | null };
-type CalendarData = { timezone: string; today: string; weekStart: string; events: CalendarBooking[]; upcoming: CalendarBooking[]; eventTypes: EventTypeOption[] };
+type CalendarData = { closures: {id:string;title:string;startTime:string;endTime:string;allDay:boolean}[]; timezone: string; today: string; weekStart: string; events: CalendarBooking[]; upcoming: CalendarBooking[]; eventTypes: EventTypeOption[] };
 
 
 function normalizeName(value: string) {
@@ -25,7 +26,7 @@ function getEventIcon(eventTypeName: string) {
   if (name.includes("field")) return "🚌";
   if (name.includes("camp")) return "🏕️";
   if (name.includes("class")) return "●";
-  if (name.includes("closed")) return "🧹";
+  if (name.includes("closed")||name.includes("closure")) return "🧹";
   if (name.includes("open")) return "👥";
   if (name.includes("private")) return "🔒";
   return "★";
@@ -59,6 +60,7 @@ function getDepositBadgeStyles(depositStatus: string) {
 }
 
 export default function CalendarPage() {
+  const [closuresOpen,setClosuresOpen]=useState(false);
   const [requestedDay, setRequestedDay] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
   const [data, setData] = useState<CalendarData | null>(null);
@@ -92,7 +94,7 @@ export default function CalendarPage() {
   const days = data ? weekDays(data.weekStart) : [];
   const activeDay = days.some(day => day.key === selectedDay) ? selectedDay : days.some(day => day.key === data?.today) ? data!.today : days[0]?.key ?? "";
   const selectedDayInfo = days.find(day => day.key === activeDay);
-  const calendarEvents = useMemo(() => data ? layoutSegments(segmentsForWeek(data.events, data.weekStart, data.timezone)) : [], [data]);
+  const calendarEvents = useMemo(() => data ? layoutSegments(segmentsForWeek([...data.events,...(data.closures??[]).map(c=>({id:`closure:${c.id}`,title:c.title,startTime:c.startTime,endTime:c.endTime,eventTypeName:"Booking closure",color:"#78716C",eventNumber:null,status:"CLOSED",packageName:c.allDay?"Full-day closure":"Timed closure",depositStatus:"",balanceDue:0,closure:true}))], data.weekStart, data.timezone)) : [], [data]);
   const selectedDayEvents = calendarEvents.filter(event => event.day === activeDay);
   const upcomingEvents = data?.upcoming ?? [];
   const eventTypes = data?.eventTypes ?? [];
@@ -117,7 +119,7 @@ export default function CalendarPage() {
 
 
         <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden px-6 py-6">
-          <header className="mb-5 flex shrink-0 items-start justify-between gap-5">
+          <header className="mb-5 flex shrink-0 flex-wrap items-start justify-between gap-5">
             <div>
               <p className="text-sm font-semibold text-[#8A6D3B]">Scheduling</p>
               <h1 className="mt-1 text-3xl font-semibold tracking-[-0.04em] text-[#1E293B]">
@@ -125,7 +127,8 @@ export default function CalendarPage() {
               </h1>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <button disabled={!data} onClick={()=>setClosuresOpen(true)} className="rounded-lg border bg-white px-4 py-3 text-sm font-semibold disabled:opacity-40">Booking closures</button>
               <Link
                 href="/bookings"
                 className="rounded-[10px] bg-[#1E293B] px-4 py-3 text-sm font-semibold text-white"
@@ -150,7 +153,7 @@ export default function CalendarPage() {
             </div>
           </header>
 
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-3">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
             <section className="flex min-h-0 flex-col overflow-hidden rounded-[12px] border border-black/10 bg-white shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 p-4">
                 <div className="flex items-center gap-3">
@@ -182,7 +185,7 @@ export default function CalendarPage() {
 
                 <div>
                   <span className="rounded-full bg-[#F6F0E6] px-3 py-1.5 text-xs font-semibold text-[#6B7280]">
-                    {loadingEvents ? "Loading..." : `${data?.events.length ?? 0} event${data?.events.length === 1 ? "" : "s"}`}
+                    {loadingEvents ? "Loading..." : `${data?.events.length ?? 0} bookings · ${data?.closures?.length ?? 0} closures`}
                   </span>
                 </div>
               </div>
@@ -193,7 +196,7 @@ export default function CalendarPage() {
                 <button onClick={() => { setLoadingEvents(true); setRefreshKey(key => key + 1); }} disabled={loadingEvents} className="font-semibold underline disabled:opacity-40">Refresh</button>
               </div>
               {error && <p role="alert" className="border-b border-red-200 bg-red-50 p-4 text-sm text-red-800">{error} Use Refresh to try again.</p>}
-              {!loadingEvents && !error && data?.events.length === 0 && <p role="status" className="border-b border-black/10 bg-[#F6F0E6] px-4 py-3 text-sm text-[#6B7280]">No bookings scheduled for this week.</p>}
+              {!loadingEvents && !error && data?.events.length === 0 && !data?.closures?.length && <p role="status" className="border-b border-black/10 bg-[#F6F0E6] px-4 py-3 text-sm text-[#6B7280]">No bookings scheduled for this week.</p>}
               {loadingEvents && <p role="status" className="px-4 py-2 text-sm text-[#6B7280]">Loading calendar…</p>}
               <div className="min-h-0 flex-1 overflow-auto"><div className="grid min-w-[700px] grid-cols-[70px_1fr]">
                 <div className="border-r border-black/10 pt-[56px]">
@@ -245,8 +248,8 @@ export default function CalendarPage() {
                             return (
                               <Link
                                 key={event.segmentId}
-                                href={`/parties/${event.id}`}
-                                onClick={() => setSelectedDay(event.day)}
+                                href={event.closure?"/calendar":`/parties/${event.id}`}
+                                onClick={clickEvent => {setSelectedDay(event.day);if(event.closure){clickEvent.preventDefault();setClosuresOpen(true);}}}
                                 title={`${event.title} · ${event.start} – ${event.end}`}
                                 className="absolute overflow-hidden rounded-[8px] border p-2 text-left text-xs shadow-sm transition hover:scale-[1.01]"
                                 style={{
@@ -266,9 +269,9 @@ export default function CalendarPage() {
                                   {getEventIcon(event.eventTypeName)} {event.title}
                                 </p>
                                 <div className="mt-1 flex flex-wrap gap-1"><span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-semibold">{event.status.replace(/_/g, " ")}</span>
-                                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${getDepositBadgeStyles(event.depositStatus)}`}>
+                                  {!event.closure&&<span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${getDepositBadgeStyles(event.depositStatus)}`}>
                                     {getDepositBadge(event.depositStatus)}
-                                  </span>
+                                  </span>}
                                   {event.balanceDue > 0 && (
                                     <span className="rounded-full bg-[#FFE0E9] px-2 py-0.5 text-[10px] font-semibold text-[#9F1239]">
                                       {formatCurrency(event.balanceDue)} due
@@ -286,7 +289,7 @@ export default function CalendarPage() {
               </div>
             </section>
 
-            <aside className="min-h-0 space-y-3 overflow-y-auto">
+            <aside className="hidden min-h-0 space-y-3 overflow-y-auto xl:block">
               <section className="rounded-[12px] border border-black/10 bg-white p-4 shadow-sm">
                 <div className="mb-4 flex items-center justify-between">
                   <div>
@@ -311,7 +314,8 @@ export default function CalendarPage() {
 
                       return (
                         <Link
-                          href={`/parties/${event.id}`}
+                          href={event.closure?"/calendar":`/parties/${event.id}`}
+                          onClick={clickEvent=>{if(event.closure){clickEvent.preventDefault();setClosuresOpen(true);}}}
                           key={event.segmentId}
                           className="block rounded-[10px] border p-3 transition hover:scale-[1.01]"
                           style={{
@@ -332,9 +336,9 @@ export default function CalendarPage() {
                                 {event.eventNumber} • {event.packageName}
                               </p>
                             </div>
-                            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${getDepositBadgeStyles(event.depositStatus)}`}>
+                            {!event.closure&&<span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${getDepositBadgeStyles(event.depositStatus)}`}>
                               {getDepositBadge(event.depositStatus)}
-                            </span>
+                            </span>}
                           </div>
                         </Link>
                       );
@@ -421,6 +425,7 @@ export default function CalendarPage() {
           </div>
         </section>
 
+      {closuresOpen&&data&&<BookingClosures day={activeDay||data.today} onClose={()=>setClosuresOpen(false)} onChanged={()=>setRefreshKey(n=>n+1)}/>}
     </>
   );
 }

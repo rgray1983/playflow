@@ -2,7 +2,7 @@
 import {useDeferredValue,useEffect,useMemo,useState} from "react";
 import {defaultEmailCopy,emailCopyLimits,emailKinds,type EmailCopy,type EmailKind,type EmailTemplates} from "@/lib/communications/copy";
 import {previewHtml,sampleBookingEmail,type EmailBrand} from "@/lib/communications/templates";
-const labels:Record<EmailKind,string>={HOLD:"Reservation hold",CONFIRMATION:"Booking confirmation",REMINDER:"Party reminder"};
+const labels:Record<EmailKind,string>={HOLD:"Reservation hold",CONFIRMATION:"Booking confirmation",REMINDER:"Party reminder",RESCHEDULED:"Booking rescheduled",CANCELLATION:"Booking cancellation"};
 type EditorData={templates:EmailTemplates;revision:string;brand:EmailBrand};
 export default function EmailTemplateEditor() {
   const [data,setData]=useState<EditorData|null>(null);

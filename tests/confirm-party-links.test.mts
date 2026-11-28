@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {beforeEach,mock,test} from "node:test";
 let party:any,linksIssued=0,overlap=false,agreement=true;
 const staff={id:"staff",tenantId:"tenant",authUserId:"user",firstName:"Test",lastName:"Owner",status:"ACTIVE",accessRole:"OWNER",accessApproved:true,staffRole:null};
-const db:any={waiver:{findFirst:async()=>agreement?{id:"signed-agreement"}:null},employee:{findUnique:async()=>staff},tenant:{findUniqueOrThrow:async()=>({bookingSettings:{}})},party:{
+const db:any={bookingClosure:{findMany:async()=>[],findFirst:async()=>null},waiver:{findFirst:async()=>agreement?{id:"signed-agreement"}:null},employee:{findUnique:async()=>staff},tenant:{findUniqueOrThrow:async()=>({bookingSettings:{}})},party:{
  findUnique:async({where}:any)=>(where.id===party.id&&(!where.tenantId||where.tenantId==="tenant"))||where.confirmationToken==="confirmation-token"?party:null,
  findUniqueOrThrow:async()=>party,findFirst:async()=>overlap?{id:"other-party"}:null,
  update:async({data}:any)=>{linksIssued++;Object.assign(party,data);return party;},

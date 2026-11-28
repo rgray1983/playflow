@@ -42,7 +42,7 @@ test("cancelled and expired holds are hidden while confirmed and unexpired holds
 });
 let queries: Record<string,unknown>[]=[];
 mock.module("../src/lib/auth/staff.ts",{namedExports:{withStaff:(_permission:string,handler:unknown)=>handler,getStaffTenant:async()=>({id:"business-a",timezone})}});
-mock.module("../src/lib/prisma.ts",{namedExports:{prisma:{party:{findMany:async(query:Record<string,unknown>)=>{queries.push(query);return [{...event,eventType:{name:"Birthday Party",color:event.color}}];}},eventType:{findMany:async()=>[]}}}});
+mock.module("../src/lib/prisma.ts",{namedExports:{prisma:{bookingClosure:{findMany:async()=>[]},party:{findMany:async(query:Record<string,unknown>)=>{queries.push(query);return [{...event,eventType:{name:"Birthday Party",color:event.color}}];}},eventType:{findMany:async()=>[]}}}});
 const {GET}=await import("../src/app/api/calendar/route");
 test("calendar API uses business-scoped overlap windows and a minimal event response",async()=>{
  queries=[];

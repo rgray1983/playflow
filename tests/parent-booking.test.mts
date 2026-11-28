@@ -7,7 +7,7 @@ let lockCalls=0, failTimeline=false;
 const tenant={id:"tenant",slug:"palmetto-playhouse",name:"Palmetto",timezone:"America/New_York",bookingSettings:{startTimes:["12:00"],daysOfWeek:[1,2,3,4,5,6,7],setupMinutes:30,bufferMinutes:0},waiverValidityDays:null};
 const pkg={id:"package",tenantId:"tenant",eventTypeId:"type",name:"Party",price:300,depositAmount:100,durationMinutes:120,active:true};
 const child={id:"child",tenantId:"tenant",familyId:"family",firstName:"Test",lastName:"Child",dateOfBirth:null,active:true};
-const db:any={
+const db:any={eventPayment:{findFirst:async()=>null},bookingMessage:{updateMany:async()=>({count:0})},bookingChange:{create:async({data}:any)=>({id:"change",...data})},bookingClosure:{findMany:async()=>[],findFirst:async()=>null},
  tenant:{findUnique:async()=>tenant,findUniqueOrThrow:async()=>tenant},
  parent:{findFirst:async({where}:any)=>where.authUserId==="user"&&where.tenantId==="tenant"?parent:null},
  child:{findFirst:async({where}:any)=>where.id==="child"&&where.familyId==="family"&&where.tenantId==="tenant"?child:null},
@@ -21,8 +21,8 @@ const db:any={
   findFirst:async({where}:any)=>where.bookingRequestId?parties.find(p=>p.bookingRequestId===where.bookingRequestId):parties.find(p=>p.id===where.id&&p.tenantId===where.tenantId&&p.primaryParentId===where.primaryParentId&&p.familyId===where.familyId),
   findMany:async()=>parties,
   count:async()=>parties.filter(p=>p.status==="PENDING"&&p.primaryParentId==="parent"&&p.confirmationExpiresAt>new Date()).length,
-  create:async({data}:any)=>{const row={id:`party-${parties.length}`,payments:[],...data};parties.push(row);return row;},
-  update:async({where,data}:any)=>{const p=parties.find(p=>p.id===where.id);Object.assign(p,data);return p;},
+  create:async({data}:any)=>{const row={id:`party-${parties.length}`,payments:[],bookingRevision:0,...data};parties.push(row);return row;},
+  update:async({where,data}:any)=>{const p=parties.find(p=>p.id===where.id);Object.assign(p,{...data,...(data.bookingRevision?.increment?{bookingRevision:p.bookingRevision+data.bookingRevision.increment}:{})});return p;},
  },
  waiver:{findFirst:async({where}:any)=>documents.find(d=>d.requestId===where.requestId),create:async({data}:any)=>{const row={id:`waiver-${documents.length}`,...data};documents.push(row);return row;}},
  partyGuest:{create:async({data}:any)=>{guests.push(data);return data;}},

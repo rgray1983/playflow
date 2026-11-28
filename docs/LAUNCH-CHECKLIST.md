@@ -39,13 +39,20 @@ Contact correction found during acceptance: the old address was protected, but s
 
 Email acceptance completed November 27: the owner sent a real reply and received it in the business inbox. A fresh signed booking was left unpaid and its test hold deadline shortened. After that deadline, the parent portal showed Hold expired with no deposit checkout; the database retained an unconfirmed unpaid booking with one delivered hold and zero confirmation/reminder messages. No additional email reached the owner. Item 1 is complete for the current preview; production activation, permanent URLs and live-recipient launch controls remain item 11.
 
-## 2. Finish booking changes and cancellation rules — NEXT
+## 2. Finish booking changes and cancellation rules — IN PROGRESS / PREVIEW ACCEPTANCE
 
-- [ ] Blackout dates/closures.
-- [ ] Rescheduling with fresh availability, setup and overlap checks.
-- [ ] Explicit cancellation/deposit/refund policy and accurate retained history.
-- [ ] Reschedule/cancellation messages and obsolete-reminder handling.
-- [ ] Review final party closeout, guests checked out and balances settled.
+- [x] Implement manager-owned full-day/timed booking closures, timezone/DST handling, conflict rejection and retained reopening history.
+- [x] Implement rescheduling with fresh availability/setup/turnaround checks, stale-request protection, immutable before/after history, retained price/payments/documents and unchanged parent/guest links.
+- [x] Implement explicit cancellation review: release time, preserve history, label old balances historical and issue no automatic refund/credit; use the signed agreement and separate payment workflow for financial decisions.
+- [x] Implement editable reschedule/cancellation notices, revision/state guards, private-link separation and retirement of obsolete unattempted messages.
+- [x] Verify closeout guards: settle balances, check out guests and resolve pending payments/refunds before completion.
+
+- [ ] Owner preview acceptance: create/reopen closures and verify parent/staff availability and overlap rejection.
+- [ ] Owner preview acceptance: reschedule a confirmed test party and check calendar, portal, invitation links, retained pricing/payments/documents and the new email.
+- [ ] Owner preview acceptance: cancel a test party and an unpaid parent hold; check their notices, historical balances and stopped reminders.
+- [ ] Owner preview acceptance: confirm closeout blocks unresolved balances/guests; provider refund/hardware acceptance remains item 3/11.
+
+Implementation validation: 499 automated tests, changed-source lint and production build pass. The additive booking-change migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md) for behavior and owner acceptance steps.
 
 Done when staff can change or cancel a party without double-booking, losing money/history, or emailing stale details.
 

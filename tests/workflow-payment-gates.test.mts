@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {beforeEach,mock,test} from "node:test";
 let party:any,agreement=true,guests=0,links=0,pending=false;
-const db:any={$queryRaw:async()=>pending?[{id:"pending"}]:[],tenant:{findUniqueOrThrow:async()=>({bookingSettings:{}})},waiver:{findFirst:async()=>agreement?{id:"waiver"}:null},party:{findUniqueOrThrow:async({where}:any)=>{assert.equal(where.tenantId,"tenant");return {...party};},findFirst:async()=>null,update:async({data,where}:any)=>{assert.equal(where.tenantId,"tenant");Object.assign(party,data);return party;}},partyGuest:{count:async()=>guests},eventTimelineItem:{create:async()=>({})}};db.$transaction=async(fn:any)=>fn(db);
+const db:any={bookingClosure:{findMany:async()=>[],findFirst:async()=>null},$queryRaw:async()=>pending?[{id:"pending"}]:[],tenant:{findUniqueOrThrow:async()=>({bookingSettings:{}})},waiver:{findFirst:async()=>agreement?{id:"waiver"}:null},party:{findUniqueOrThrow:async({where}:any)=>{assert.equal(where.tenantId,"tenant");return {...party};},findFirst:async()=>null,update:async({data,where}:any)=>{assert.equal(where.tenantId,"tenant");Object.assign(party,data);return party;}},partyGuest:{count:async()=>guests},eventTimelineItem:{create:async()=>({})}};db.$transaction=async(fn:any)=>fn(db);
 mock.module("../src/lib/prisma.ts",{namedExports:{prisma:db}});
 mock.module("../src/lib/auth/staff.ts",{namedExports:{withStaff:(_p:string,h:any)=>h,getStaffContext:()=>({tenantId:"tenant",employeeId:"staff"})}});
 mock.module("../src/lib/booking/party-links.ts",{namedExports:{ensurePartyLinks:async()=>{links++;}}});

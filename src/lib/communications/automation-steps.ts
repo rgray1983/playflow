@@ -1,3 +1,4 @@
+import {obsoleteBookingMessage} from "./booking-state";
 import {randomUUID} from "node:crypto";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
@@ -40,7 +41,7 @@ export async function runEmailAttempt(claim:EmailClaim):Promise<number|null>{
   if(!automationEnabled()||!senderReady()||!operations(m.tenant.operationalSettings).communications?.enabled||!await businessRecipientAllowed(prisma,claim.tenantId,m.recipient)){await failEmailAutomation(claim,"WAITING_SETUP");return null;}
   const now=new Date();
   // Retire stale future reminders promptly, including a cancelled party that will never reach its due time.
-  if(["CANCELLED","COMPLETED"].includes(m.party.status)||m.party.startTime<=now||m.party.primaryParent?.email?.trim().toLowerCase()!==m.recipient||!m.dedupeKey.includes(m.party.startTime.toISOString())||m.kind==="HOLD"&&(m.party.status!=="PENDING"||!!m.party.confirmationExpiresAt&&m.party.confirmationExpiresAt<=now)||m.kind!=="HOLD"&&m.party.status==="PENDING"){
+  if(obsoleteBookingMessage(m,now)){
     await prisma.bookingMessage.updateMany({where:{id:m.id,tenantId:claim.tenantId,automationKey:claim.key,status:{in:["QUEUED","SENDING"]}},data:{status:"CANCELLED",failureCode:"BOOKING_CHANGED",automationKey:null}});return null;
   }
   const due=Math.max(m.scheduledAt.getTime(),m.retryAt?.getTime()??0,m.status==="SENDING"?m.updatedAt.getTime()+61000:0);

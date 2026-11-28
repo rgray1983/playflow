@@ -14,6 +14,7 @@ const party = {
   packageName: "Test package",
   guestOfHonor: "Test child",
   notes: "",
+  bookingRevision: 3,
   guestCount: 1,
   guests: [{
     id: "test-guest", guestName: "Test guest", parentName: "Test parent",
@@ -104,8 +105,10 @@ test("unknown host token returns 404", async () => {
 test("guest invitation still works and exposes no guest list or host secret", async () => {
   const response = await getGuest(request, context(guestToken));
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
   const body = await response.json();
   assert.equal(body.event.id, party.id);
+  assert.equal(body.event.bookingRevision,3);
   assert.equal(body.event.guests, undefined);
   assert.equal(body.event.attendingGuests, undefined);
   assert.equal(body.event.hostToken, undefined);

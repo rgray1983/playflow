@@ -14,6 +14,7 @@ type RsvpEvent = {
   packageName: string | null;
   guestOfHonor: string | null;
   notes: string;
+  bookingRevision: number;
 };
 
 type ResponseMode = "attending" | "declined" | "";
@@ -67,7 +68,7 @@ export default function RsvpPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/rsvp/${token}`, {signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error||"Unable to load RSVP.");return data;}).then(data=>{if(!controller.signal.aborted){setEvent(data.event);setForm(data.form??null);}}).catch(error=>{if(!controller.signal.aborted)setErrorMessage(error.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    fetch(`/api/rsvp/${token}`, {signal:controller.signal,cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error||"Unable to load RSVP.");return data;}).then(data=>{if(!controller.signal.aborted){setEvent(data.event);setForm(data.form??null);}}).catch(error=>{if(!controller.signal.aborted)setErrorMessage(error.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   }, [token]);
 
@@ -87,6 +88,7 @@ export default function RsvpPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          bookingRevision: event?.bookingRevision,
           response,
           guestName,
           parentName,

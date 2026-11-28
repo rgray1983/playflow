@@ -100,6 +100,8 @@ enum EventPaymentMethod {
 }
 
 model Tenant {
+  bookingClosures BookingClosure[]
+  bookingChanges BookingChange[]
   membershipChanges MembershipChange[]
   id        String   @id @default(cuid())
   name      String
@@ -527,6 +529,8 @@ model WaiverChild {
 }
 
 model Party {
+  bookingRevision Int @default(0)
+  bookingChanges BookingChange[]
   bookingMessages BookingMessage[]
   id             String      @id @default(cuid())
   tenantId       String
@@ -889,6 +893,8 @@ model ProviderCheckout {
 }
 
 model BookingMessage {
+ bookingStatus String?
+ bookingRevision Int?
  automationKey String?
  automationRunId String?
  automationAt DateTime?
@@ -925,6 +931,50 @@ model BookingMessage {
  @@unique([tenantId,dedupeKey])
  @@index([tenantId,status,scheduledAt])
  @@index([tenantId,deliveryStatus])
+}
+
+model BookingClosure {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ title String
+ reason String
+ startTime DateTime
+ endTime DateTime
+ allDay Boolean
+ staffId String
+ staffName String
+ requestId String
+ requestHash String
+ createdAt DateTime @default(now())
+ removedAt DateTime?
+ removedBy String?
+ removalReason String?
+ @@unique([tenantId,requestId])
+ @@index([tenantId,removedAt,startTime,endTime])
+}
+
+model BookingChange {
+ actorKind String @default("STAFF")
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ partyId String
+ party Party @relation(fields:[partyId],references:[id],onDelete:Restrict)
+ revision Int
+ kind String
+ wasConfirmed Boolean
+ staffId String
+ staffName String
+ reason String
+ fromSnapshot Json
+ toSnapshot Json
+ requestId String
+ requestHash String
+ createdAt DateTime @default(now())
+ @@unique([tenantId,requestId])
+ @@unique([tenantId,partyId,revision])
+ @@index([tenantId,partyId,createdAt])
 }
 
 model EmailConfiguration {
