@@ -125,7 +125,7 @@ export default function RsvpPage() {
   const partyType = event?.packageName || event?.title || "party";
 
   return (
-    <main className="min-h-screen bg-[#E7E3DA] p-5 text-[#202633] antialiased">
+    <main className="public-scroll h-dvh overflow-y-auto bg-[#E7E3DA] p-5 text-[#202633] antialiased">
       <div className="mx-auto max-w-3xl overflow-hidden rounded-[22px] bg-[#F6F0E6] shadow-sm">
         <header className="border-b border-black/10 bg-white p-6 text-center">
           <p className="text-sm font-semibold text-[#8A6D3B]">You&apos;re Invited</p>
