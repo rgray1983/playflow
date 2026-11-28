@@ -116,6 +116,7 @@ export default function PartyManagerPage() {
   const params = useParams<{ eventId: string }>();
   const eventId = params.eventId;
   const [party, setParty] = useState<Party>(fallbackParty);
+  const holdExpired=party.rawStatus==="PENDING"&&!!party.pendingExpiresAt&&new Date(party.pendingExpiresAt)<=new Date();
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [loadingEvent, setLoadingEvent] = useState(true);
   const [openCard, setOpenCard] = useState("guests");
@@ -249,7 +250,7 @@ export default function PartyManagerPage() {
               <p className="mt-2 text-sm text-[#6B7280]">{party.eventNumber} • {party.date} • {party.time}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {canManageBooking&&["PENDING","CONFIRMED"].includes(party.rawStatus)&&<button onClick={()=>setChangeMode("reschedule")} className="rounded-lg border bg-white px-4 py-3 text-sm font-semibold">Reschedule</button>}
+              {canManageBooking&&!holdExpired&&["PENDING","CONFIRMED"].includes(party.rawStatus)&&<button onClick={()=>setChangeMode("reschedule")} className="rounded-lg border bg-white px-4 py-3 text-sm font-semibold">Reschedule</button>}
               {party.inviteUrl && <button onClick={openInviteLink} className="rounded-[10px] border border-[#B7D4FF] bg-[#EEF5FF] px-4 py-3 text-sm font-semibold text-[#0B55C6]">RSVP Link</button>}
               <button disabled={!canManageBooking||["CANCELLED","COMPLETED","IN_PROGRESS","CLEANING_UP"].includes(party.rawStatus)} onClick={() => setChangeMode("cancel")} className="rounded-[10px] border border-[#FCA5A5] bg-white px-4 py-3 text-sm font-semibold text-[#9F1239] disabled:opacity-40">Cancel Party</button>
             </div>
@@ -259,7 +260,7 @@ export default function PartyManagerPage() {
             <section className="min-h-0 overflow-hidden rounded-[12px] border border-black/10 bg-white shadow-sm">
               <div className="border-b border-black/10 p-5" style={{ background: `linear-gradient(90deg, ${makeSoftColor(selectedPartyEventType.color)} 0%, #FFFFFF 65%)` }}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getStatusStyles(party.status)}`}>{party.status}</span>
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getStatusStyles(party.status)}`}>{holdExpired?"Hold expired":party.status}</span>
                   <span className={`rounded-full px-3 py-1 text-xs font-semibold ${getDepositStyles(party.depositStatus)}`}>{getDepositBadge(party.depositStatus)}</span>
                   <span className="rounded-full border px-3 py-1 text-xs font-semibold text-[#1E293B]" style={{ borderColor: selectedPartyEventType.color, backgroundColor: makeSoftColor(selectedPartyEventType.color) }}>{getEventIcon(party.eventTypeName)} {party.eventTypeName}</span>
                   {incidents.length > 0 && <span className="rounded-full bg-[#FFF0C4] px-3 py-1 text-xs font-semibold text-[#92400E]">⚠ {incidents.length} Incident{incidents.length === 1 ? "" : "s"}</span>}
@@ -288,7 +289,7 @@ export default function PartyManagerPage() {
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     {party.rawStatus === "PENDING" && party.confirmationUrl && <button onClick={copyConfirmationLink} className="rounded-[10px] border border-[#B7D4FF] bg-white px-4 py-3 text-sm font-semibold text-[#0B55C6]">Copy Confirmation Link</button>}
-                    {party.rawStatus === "PENDING" && <span className="text-xs font-semibold text-[#6B7280]">Hold expires: {formatHoldTime(party.pendingExpiresAt)}</span>}
+                    {party.rawStatus === "PENDING" && <span className="text-xs font-semibold text-[#6B7280]">{holdExpired?"Hold expired":"Hold expires"}: {formatHoldTime(party.pendingExpiresAt)}</span>}
                     {party.rawStatus !== "CANCELLED" && !completeAvailable && nextStep && <div className="rounded-[12px] bg-white p-3"><p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A6D3B]">Next Action</p><button onClick={() => setGuardrail({ type: "advance", step: currentStep, party })} className="rounded-[10px] bg-[#1E293B] px-5 py-3 text-sm font-semibold text-white">{currentStep?.nextActionLabel ?? "Next Step"}</button></div>}
                     {completeAvailable && party.rawStatus !== "COMPLETED" && <div className="rounded-[12px] bg-white p-3"><p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A6D3B]">Final Action</p><button onClick={() => setGuardrail({ type: "complete", party })} className="rounded-[10px] bg-[#1E293B] px-5 py-3 text-sm font-semibold text-white">Complete Party</button></div>}
                     {party.rawStatus === "COMPLETED" && <span className="rounded-[10px] bg-white px-4 py-3 text-sm font-semibold text-[#155E75]">Party Complete</span>}

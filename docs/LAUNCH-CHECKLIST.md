@@ -52,7 +52,7 @@ Email acceptance completed November 27: the owner sent a real reply and received
 - [ ] Owner preview acceptance: cancel a test party and an unpaid parent hold; check their notices, historical balances and stopped reminders.
 - [ ] Owner preview acceptance: confirm closeout blocks unresolved balances/guests; provider refund/hardware acceptance remains item 3/11.
 
-Implementation validation: 499 automated tests, changed-source lint and production build pass. The additive booking-change migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md) for behavior and owner acceptance steps.
+Implementation validation: 500 automated tests, changed-source lint and production build pass. The additive booking-change migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md) for behavior and owner acceptance steps.
 
 Done when staff can change or cancel a party without double-booking, losing money/history, or emailing stale details.
 

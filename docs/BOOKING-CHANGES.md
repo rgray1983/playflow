@@ -16,7 +16,7 @@ Reopening removes the block from availability while retaining who created/remove
 
 Choose **Reschedule** on a Party Control Center card or inside the Individual Party Manager. Both open the same booking-change form. Review current booking/payment information, choose an available date/time, provide a staff reason and acknowledge the change before saving.
 
-- Only unstarted, active bookings may move; an unpaid hold must not have expired.
+- Only unstarted, active bookings may move; an unpaid hold must not have expired. Expired unpaid holds are labelled **Hold expired** on cards and in the party manager, with no Reschedule action. A reschedule popup opened for a blocked booking shows the exact restriction and a new-booking link instead of unusable date/time controls. The booking API returns the same reason and still rejects expired holds under the reservation lock.
 - Availability is rechecked under the shared business reservation lock at save time. Closures, other parties, setup and turnaround apply. Stale open dialogs are rejected.
 - Original party duration, saved price, deposit, recorded payments, balance, guests and invitation links stay with the party. The new setup interval follows the current booking schedule. Packages/add-ons are not repriced.
 - An unpaid hold retains its original expiration and stays unpaid/unconfirmed.
@@ -45,7 +45,7 @@ Each change has a booking revision. Old queued messages are retired; workers rec
 
 ## Validation and deployment
 
-499 tests, changed-source lint and production build pass. Coverage includes timezone/DST boundaries, setup/turnaround, ownership and role checks, stale/replayed changes and guest invitations, legal/payment prerequisites, cancellation history, restoration, atomic outbox failures and obsolete notices. A read-only PostgreSQL fixture verified that pending refunds block changes even when their checkout is PAID, while completed/other-business refunds do not.
+500 tests, changed-source lint and production build pass. Coverage includes timezone/DST boundaries, setup/turnaround, ownership and role checks, stale/replayed changes and guest invitations, legal/payment prerequisites, cancellation history, restoration, atomic outbox failures and obsolete notices. A read-only PostgreSQL fixture verified that pending refunds block changes even when their checkout is PAID, while completed/other-business refunds do not.
 
 The additive migration `202611280001_booking_changes` was applied once to the original development database: BookingClosure, BookingChange, Party.bookingRevision and message revision/status snapshots. The existing database has no `_prisma_migrations` registry; do not blindly replay the complete historical migration directory. No business bookings/payments were changed and no actual emails were sent by the agent.
 

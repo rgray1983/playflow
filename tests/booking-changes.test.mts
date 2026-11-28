@@ -3,7 +3,7 @@ import {beforeEach,mock,test} from 'node:test';
 let party:any,records:any[]=[],notices:any[]=[],retired:any[]=[],timeline:any[]=[],closures:any[]=[],otherParties:any[]=[],pending=false,checkedIn=0,agreement=true,failPrepare=false;
 const staff={tenantId:'tenant',employeeId:'staff',name:'Manager',accessRole:'MANAGER'};
 mock.module('../src/lib/communications/service.ts',{namedExports:{preparePartyMessages:async(...args:any[])=>{if(failPrepare)throw Error("outbox unavailable");notices.push(args);}}});
-const {changeBooking,cancelParentHold}=await import('../src/lib/booking/changes');
+const {changeBooking,cancelParentHold,rescheduleBlockedReason}=await import('../src/lib/booking/changes');
 const tx:any={
  $queryRaw:async(q:any)=>q.text.includes('FROM "ProviderCheckout"')&&pending?[{id:'pending-payment-or-refund'}]:[],
  tenant:{findUniqueOrThrow:async()=>({id:'tenant',timezone:'America/New_York',bookingSettings:{startTimes:['12:00','15:00'],daysOfWeek:[1,2,3,4,5,6,7],setupMinutes:30}})},
@@ -39,7 +39,7 @@ test('availability is rechecked on save against both new closures and other book
 });
 test('live parties, expired holds, checked-in guests, pending payments/refunds and missing agreements block rescheduling',async()=>{
  for(const status of ['IN_PROGRESS','CLEANING_UP','COMPLETED','CANCELLED']){party.status=status;await assert.rejects(changeBooking(tx,staff,'party',body()),(e:any)=>e.status===409);}
- party.status='PENDING';party.workflowStep='AWAITING_DEPOSIT';party.confirmationExpiresAt=new Date('2020-01-01');await assert.rejects(changeBooking(tx,staff,'party',body()),(e:any)=>e.status===409);
+ party.status='PENDING';party.workflowStep='AWAITING_DEPOSIT';party.confirmationExpiresAt=new Date('2020-01-01');await assert.rejects(changeBooking(tx,staff,'party',body()),(e:any)=>e.status===409&&/hold has expired/.test(e.message));
  party.status='CONFIRMED';party.workflowStep='CONFIRMED';party.confirmationExpiresAt=null;checkedIn=1;await assert.rejects(changeBooking(tx,staff,'party',body()),(e:any)=>e.status===409);checkedIn=0;pending=true;await assert.rejects(changeBooking(tx,staff,'party',body()),(e:any)=>e.status===409);pending=false;agreement=false;await assert.rejects(changeBooking(tx,staff,'party',body()),(e:any)=>e.status===409);assert.equal(records.length,0);
 });
 test('cancellation releases the booking without altering price or paid history or issuing a refund',async()=>{
@@ -69,4 +69,12 @@ test('missing staff acknowledgment and paid parent holds cannot bypass cancellat
  await assert.rejects(changeBooking(tx,staff,'party',body({acknowledged:false})),(e:any)=>e.status===400);
  party.status='PENDING';party.depositStatus='PENDING';const original=tx.eventPayment.findFirst;tx.eventPayment.findFirst=async()=>({id:'partial-deposit'});
  try{await assert.rejects(cancelParentHold(tx,'tenant',party,{id:'parent',familyId:'family',firstName:'Test',lastName:'Parent'}),(e:any)=>e.status===409);assert.equal(records.length,0);}finally{tx.eventPayment.findFirst=original;}
+});
+
+test('rescheduling explains an expired hold without blocking a confirmed party with an old hold deadline',()=>{
+ const now=new Date('2029-01-01T12:00:00Z');party.status='PENDING';party.workflowStep='AWAITING_DEPOSIT';party.confirmationExpiresAt=new Date(now.getTime()+1);
+ assert.equal(rescheduleBlockedReason(party,now),null);
+ party.confirmationExpiresAt=new Date(now);assert.match(rescheduleBlockedReason(party,now)!,/hold has expired.*time has been released/);
+ party.status='CONFIRMED';party.workflowStep='CONFIRMED';assert.equal(rescheduleBlockedReason(party,now),null);
+ party.status='CANCELLED';assert.match(rescheduleBlockedReason(party,now)!,/unstarted pending or confirmed/);
 });

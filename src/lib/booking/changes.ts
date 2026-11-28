@@ -8,7 +8,15 @@ import {hasPermission} from "@/lib/auth/permissions";
 import {assertBookingReady} from "./confirmation";
 type Staff={tenantId:string;employeeId:string;name:string;accessRole:string};
 export function bookingSnapshot(p:Pick<Party,"status"|"startTime"|"endTime"|"setupStartsAt"|"depositStatus"|"depositAmount"|"balanceDue">){return {status:p.status,startTime:p.startTime.toISOString(),endTime:p.endTime.toISOString(),setupStartsAt:p.setupStartsAt?.toISOString()??null,depositStatus:p.depositStatus,depositAmount:String(p.depositAmount??0),balanceDue:String(p.balanceDue??0)};}
-export function canReschedule(p:{status:string;workflowStep:string|null;startTime:Date;confirmationExpiresAt:Date|null}){return ["PENDING","CONFIRMED"].includes(p.status)&&[null,"PENDING","AWAITING_DEPOSIT","CONFIRMED"].includes(p.workflowStep)&&p.startTime>new Date()&&!(p.status==="PENDING"&&p.confirmationExpiresAt&&p.confirmationExpiresAt<=new Date());}
+type RescheduleState={status:string;workflowStep:string|null;startTime:Date;confirmationExpiresAt:Date|null};
+export function rescheduleBlockedReason(p:RescheduleState,now=new Date()):string|null{
+ if(!["PENDING","CONFIRMED"].includes(p.status))return "Only an unstarted pending or confirmed booking can be rescheduled.";
+ if(p.status==="PENDING"&&p.confirmationExpiresAt&&p.confirmationExpiresAt<=now)return "This unpaid hold has expired and its time has been released. Create a new booking to choose an available date and time.";
+ if(![null,"PENDING","AWAITING_DEPOSIT","CONFIRMED"].includes(p.workflowStep))return "This booking has moved beyond the reservation stage. Open the party to review its workflow.";
+ if(p.startTime<=now)return "This party's start time has passed. Create a new booking for a future date.";
+ return null;
+}
+export function canReschedule(p:RescheduleState){return rescheduleBlockedReason(p)===null;}
 export async function retireBookingMessages(tx:Prisma.TransactionClient,tenantId:string,partyId:string){
  await tx.bookingMessage.updateMany({where:{tenantId,partyId,status:{in:["DRAFT","QUEUED"]},attemptedAt:null},data:{status:"CANCELLED",failureCode:"BOOKING_CHANGED",automationKey:null}});
 }
@@ -28,7 +36,7 @@ export async function changeBooking(tx:Prisma.TransactionClient,staff:Staff,part
  const tenant=await tx.tenant.findUniqueOrThrow({where:{id:staff.tenantId}});
  let data:Prisma.PartyUpdateInput;
  if(body.action==="reschedule"){
-  if(!canReschedule(p))throw new BookingError("Rescheduling is available before setup begins and before an unpaid hold expires.",409);
+  const blockedReason=rescheduleBlockedReason(p);if(blockedReason)throw new BookingError(blockedReason,409);
   if(p.status==="CONFIRMED")await assertBookingReady(tx,p);
   if(p.familyId&&!await tx.family.findFirst({where:{id:p.familyId,tenantId:staff.tenantId,status:"ACTIVE"},select:{id:true}}))throw new BookingError("Restore the hosting family before rescheduling.",409);
   if(typeof body.date!=="string"||typeof body.time!=="string")throw new BookingError("Choose a new date and time.");
