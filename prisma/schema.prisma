@@ -89,6 +89,7 @@ enum EventDepositStatus {
   PENDING
   CASH_COLLECTED
   CARD_COLLECTED
+  OTHER_COLLECTED
   WAIVED
 }
 
@@ -99,10 +100,16 @@ enum EventPaymentMethod {
 }
 
 model Tenant {
+  membershipChanges MembershipChange[]
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
+  ownerAuthUserId String? @unique
   timezone  String   @default("America/New_York")
+  familyChanges FamilyChange[]
+  bookingSettings Json?
+  operationalSettings Json?
+  waiverValidityDays Int?
   phone     String?
   email     String?
   website   String?
@@ -119,6 +126,15 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  paymentConnections PaymentConnection[]
+  providerCheckouts ProviderCheckout[]
+  bookingMessages BookingMessage[]
+  emailConfiguration EmailConfiguration?
+  emailSuppressions EmailSuppression[]
+  paymentRefunds PaymentRefund[]
+  counterProducts CounterProduct[]
+  counterSales CounterSale[]
+  counterPayments CounterPayment[]
   families          Family[]
   parents           Parent[]
   children          Child[]
@@ -162,6 +178,10 @@ model CommerceSettings {
 }
 
 model Family {
+  changes FamilyChange[]
+  counterSales CounterSale[]
+  intakeRequestId String?
+  intakeRequestHash String?
   id        String        @id @default(cuid())
   tenantId  String
   name      String
@@ -181,11 +201,20 @@ model Family {
 
   @@index([tenantId])
   @@index([name])
+  @@unique([tenantId, intakeRequestId])
 }
 
 model Parent {
   id        String   @id @default(cuid())
   tenantId  String
+  authUserId String?
+  legacyWixId String?
+  legacyWixMemberId String?
+  familyClaimHash String?
+  familyClaimExpiresAt DateTime?
+  emergencyContact String?
+  emergencyPhone String?
+  relationshipToChild String?
   familyId  String
   firstName String
   lastName  String
@@ -204,7 +233,12 @@ model Parent {
   family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
   waivers Waiver[]
   parties Party[]
+  guardianVisits Visit[] @relation("VisitGuardian")
 
+  @@unique([tenantId, authUserId])
+  @@unique([tenantId, legacyWixId])
+  @@unique([tenantId, legacyWixMemberId])
+  @@unique([tenantId, familyClaimHash])
   @@index([tenantId])
   @@index([familyId])
   @@index([lastName])
@@ -213,8 +247,10 @@ model Parent {
 }
 
 model Child {
+  intakeRequestId String?
   id           String   @id @default(cuid())
   tenantId     String
+  legacyWixId String?
   familyId     String
   firstName    String
   lastName     String
@@ -233,6 +269,8 @@ model Child {
   waivers     WaiverChild[]
   partyGuests PartyGuest[]
 
+  @@unique([tenantId, legacyWixId])
+  @@unique([tenantId, intakeRequestId])
   @@index([tenantId])
   @@index([familyId])
   @@index([firstName])
@@ -240,6 +278,21 @@ model Child {
 }
 
 model Visit {
+  counterSaleId String?
+  counterSale CounterSale? @relation(fields:[counterSaleId], references:[id], onDelete:Restrict)
+  requestId String?
+  requestHash String?
+  guardianParentId String?
+  membershipId String?
+  waiverChildId String?
+  admissionSnapshot Json?
+  checkInStaffId String?
+  checkInStaffName String?
+  checkOutStaffId String?
+  checkOutStaffName String?
+  guardianParent Parent? @relation("VisitGuardian", fields:[guardianParentId], references:[id], onDelete:Restrict)
+  membership Membership? @relation(fields:[membershipId], references:[id], onDelete:Restrict)
+  waiverChild WaiverChild? @relation(fields:[waiverChildId], references:[id], onDelete:Restrict)
   id           String      @id @default(cuid())
   tenantId     String
   familyId     String
@@ -264,6 +317,11 @@ model Visit {
   @@index([checkedInAt])
   @@index([status])
   @@index([admissionTypeId])
+  @@index([membershipId])
+  @@index([tenantId, requestId])
+  @@unique([tenantId, childId, requestId])
+  @@index([counterSaleId])
+  // A migration adds a partial unique index for one active visit per tenant/child.
 }
 
 model AdmissionType {
@@ -347,6 +405,11 @@ model MembershipPlan {
 }
 
 model Membership {
+  visitCreditAdjustment Int @default(0)
+  renewedFromId String? @unique
+  changes MembershipChange[]
+  termsSnapshot Json?
+  counterSale CounterSale?
   id                   String           @id @default(cuid())
   tenantId             String
   familyId             String
@@ -370,6 +433,7 @@ model Membership {
   child          Child?          @relation(fields: [childId], references: [id], onDelete: SetNull)
   membershipPlan MembershipPlan? @relation(fields: [membershipPlanId], references: [id], onDelete: SetNull)
   payments       MembershipPayment[]
+  visits Visit[]
 
   @@index([tenantId])
   @@index([familyId])
@@ -409,6 +473,15 @@ model MembershipPayment {
 model Waiver {
   id         String       @id @default(cuid())
   tenantId   String
+  kind String @default("LIABILITY")
+  version String?
+  requestId String?
+  requestHash String?
+  signerName String?
+  signerEmail String?
+  acknowledgments Json?
+  photoConsent Boolean @default(false)
+  partyId String?
   familyId   String
   signedById String?
   status     WaiverStatus @default(VALID)
@@ -424,7 +497,10 @@ model Waiver {
   family   Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)
   signedBy Parent?       @relation(fields: [signedById], references: [id], onDelete: SetNull)
   children WaiverChild[]
+  party Party? @relation(fields: [partyId], references: [id], onDelete: Restrict)
 
+  @@unique([tenantId, requestId])
+  @@index([partyId])
   @@index([tenantId])
   @@index([familyId])
   @@index([signedById])
@@ -435,6 +511,12 @@ model Waiver {
 model WaiverChild {
   id       String @id @default(cuid())
   waiverId String
+  signedAt DateTime?
+  status WaiverStatus @default(VALID)
+  childNameSnapshot String?
+  dateOfBirthSnapshot DateTime?
+  partyGuests PartyGuest[]
+  visits Visit[]
   childId  String
 
   waiver Waiver @relation(fields: [waiverId], references: [id], onDelete: Cascade)
@@ -445,18 +527,23 @@ model WaiverChild {
 }
 
 model Party {
+  bookingMessages BookingMessage[]
   id             String      @id @default(cuid())
   tenantId       String
   familyId       String?
+  bookingRequestId String?
+  pricingSnapshot Json?
   primaryParentId String?
   eventTypeId    String?
   packageId      String?
   eventNumber    String?     @unique
   inviteToken    String?     @unique
+  hostToken      String?     @unique
   inviteUrl      String?
   title          String
   eventDate      DateTime
   startTime      DateTime
+  setupStartsAt DateTime?
   endTime        DateTime
   status         PartyStatus @default(PENDING)
   workflowStep          String?
@@ -482,6 +569,7 @@ model Party {
   primaryParent Parent?        @relation(fields: [primaryParentId], references: [id], onDelete: SetNull)
   eventType     EventType?     @relation(fields: [eventTypeId], references: [id], onDelete: SetNull)
   package       Package?       @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  signedForms   Waiver[]
   guests        PartyGuest[]
   addOnItems    PartyAddOnItem[]
   timelineItems EventTimelineItem[]
@@ -498,12 +586,15 @@ model Party {
   @@index([status])
   @@index([workflowStep])
   @@index([confirmationExpiresAt])
+  @@unique([tenantId, bookingRequestId])
 }
 
 model PartyGuest {
   id          String           @id @default(cuid())
   tenantId    String
   partyId     String
+  waiverChildId String?
+  waiverChild WaiverChild? @relation(fields: [waiverChildId], references: [id], onDelete: Restrict)
   childId     String?
   guestName   String?
   guestEmail  String?
@@ -539,6 +630,7 @@ model PartyAddOn {
   name        String
   description String?
   price       Decimal  @db.Decimal(10, 2)
+  durationMinutes Int @default(0)
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -572,9 +664,15 @@ model PartyAddOnItem {
 }
 
 model EventPayment {
+  providerMode String?
   id            String             @id @default(cuid())
   tenantId      String
   partyId       String
+  requestId     String?
+  requestFingerprint String?
+  purpose       String @default("BALANCE")
+  staffName     String?
+  staffEmployeeId String?
   amount        Decimal            @db.Decimal(10, 2)
   method        EventPaymentMethod
   status        PaymentStatus      @default(PAID)
@@ -586,6 +684,7 @@ model EventPayment {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   party  Party  @relation(fields: [partyId], references: [id], onDelete: Cascade)
 
+  @@unique([tenantId, partyId, requestId])
   @@index([tenantId])
   @@index([partyId])
   @@index([method])
@@ -631,6 +730,9 @@ model StaffRole {
 model Employee {
   id        String         @id @default(cuid())
   tenantId  String
+  authUserId String? @unique
+  accessRole String @default("FRONT_DESK")
+  accessApproved Boolean @default(false)
   staffRoleId String?
   firstName String
   lastName  String
@@ -670,4 +772,262 @@ model EmployeeTimeClock {
   @@index([employeeId])
   @@index([clockedInAt])
   @@index([status])
+}
+
+// Ledger amounts are integer USD cents. Snapshots preserve the reviewed transaction.
+model CounterSale {
+  id String @id @default(cuid())
+  tenantId String
+  familyId String
+  requestId String
+  requestHash String
+  kind String
+  status String @default("OPEN")
+  subtotalCents Int
+  taxCents Int
+  feeCents Int
+  totalCents Int
+  quoteSnapshot Json
+  businessSnapshot Json
+  membershipId String? @unique
+  staffId String
+  staffName String
+  voidedAt DateTime?
+  voidedBy String?
+  voidReason String?
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+  family Family @relation(fields:[familyId],references:[id],onDelete:Restrict)
+  membership Membership? @relation(fields:[membershipId],references:[id],onDelete:Restrict)
+  visits Visit[]
+  payments CounterPayment[]
+  @@unique([tenantId, requestId])
+  @@index([tenantId, familyId, createdAt])
+}
+model CounterPayment {
+  providerMode String?
+  id String @id @default(cuid())
+  tenantId String
+  saleId String
+  requestId String
+  requestHash String
+  amountCents Int
+  method String
+  methodLabel String
+  notes String?
+  staffId String
+  staffName String
+  collectedAt DateTime @default(now())
+  tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+  sale CounterSale @relation(fields:[saleId],references:[id],onDelete:Restrict)
+  @@unique([tenantId, requestId])
+  @@index([saleId, collectedAt])
+}
+
+model CounterProduct {
+  id String @id @default(cuid())
+  tenantId String
+  name String
+  category String
+  priceCents Int
+  active Boolean @default(true)
+  updatedBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+  @@index([tenantId, active, category])
+}
+
+model PaymentConnection {
+  checkouts ProviderCheckout[]
+  id String @id @default(cuid())
+  tenantId String
+  mode String
+  merchantId String?
+  locationId String?
+  locationLabel String?
+  accessToken String?
+  refreshToken String?
+  expiresAt DateTime?
+  stateHash String? @unique
+  stateExpiresAt DateTime?
+  stateUserId String?
+  connectedBy String?
+  checkedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+  @@unique([tenantId,mode])
+}
+
+model ProviderCheckout {
+  channel String @default("CARD")
+  readerState String?
+  readerOrderId String?
+  refunds PaymentRefund[]
+  id String @id @default(cuid())
+  tenantId String
+  connectionId String
+  connection PaymentConnection @relation(fields:[connectionId],references:[id],onDelete:Restrict)
+  mode String
+  requestId String
+  requestHash String
+  status String @default("PENDING")
+  amountCents Int
+  targetKeys String[]
+  payload Json
+  actor Json
+  sourceToken String?
+  providerPaymentId String? @unique
+  receiptUrl String?
+  failureCode String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+  @@unique([tenantId,requestId])
+  @@index([tenantId,status])
+}
+
+model BookingMessage {
+ automationKey String?
+ automationRunId String?
+ automationAt DateTime?
+ automationClaimedAt DateTime?
+ automationError String?
+ transportVersion Int @default(0)
+ replyTo String?
+ deliveryStatus String @default("UNKNOWN")
+ deliveryUpdatedAt DateTime?
+ deliveredAt DateTime?
+ deliveryEvents EmailDeliveryEvent[]
+ presentation Json?
+ senderFrom String?
+ attemptCount Int @default(0)
+ retryAt DateTime?
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id])
+ partyId String
+ party Party @relation(fields:[partyId],references:[id])
+ kind String
+ dedupeKey String
+ recipient String
+ subject String
+ body String
+ status String @default("DRAFT")
+ scheduledAt DateTime @default(now())
+ sentAt DateTime?
+ providerId String? @unique
+ attemptedAt DateTime?
+ failureCode String?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@unique([tenantId,dedupeKey])
+ @@index([tenantId,status,scheduledAt])
+ @@index([tenantId,deliveryStatus])
+}
+
+model EmailConfiguration {
+ tenantId String @id
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ replyTo String?
+ verifiedAt DateTime?
+ pendingEmail String?
+ challengeId String?
+ challengeHash String?
+ expiresAt DateTime?
+ attempts Int @default(0)
+ requestedAt DateTime?
+ windowStartedAt DateTime?
+ requestCount Int @default(0)
+ updatedAt DateTime @updatedAt
+}
+
+model EmailDeliveryEvent {
+ id String @id
+ messageId String
+ message BookingMessage @relation(fields:[messageId],references:[id],onDelete:Restrict)
+ kind String
+ providerId String
+ occurredAt DateTime
+ receivedAt DateTime @default(now())
+ @@index([messageId,occurredAt])
+}
+
+model EmailSuppression {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ recipient String
+ reason String
+ createdAt DateTime @default(now())
+ @@unique([tenantId,recipient])
+}
+
+model CommunicationJobState {
+ id String @id
+ startedAt DateTime?
+ completedAt DateTime?
+ failedAt DateTime?
+}
+model PaymentRefund {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id])
+ checkoutId String
+ checkout ProviderCheckout @relation(fields:[checkoutId],references:[id])
+ requestId String
+ amountCents Int
+ reason String
+ staffId String
+ staffName String
+ status String @default("PENDING")
+ providerRefundId String? @unique
+ mode String
+ createdAt DateTime @default(now())
+ completedAt DateTime?
+ updatedAt DateTime @updatedAt
+ @@unique([tenantId,requestId])
+ @@index([tenantId,createdAt])
+}
+
+model FamilyChange {
+ reason String?
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ familyId String
+ family Family @relation(fields:[familyId],references:[id],onDelete:Restrict)
+ memberId String?
+ actorKind String
+ actorId String
+ actorName String
+ action String
+ changedFields String[]
+ requestId String
+ requestHash String
+ needsNewWaiver Boolean @default(false)
+ createdAt DateTime @default(now())
+ @@unique([tenantId,requestId])
+ @@index([tenantId,familyId,createdAt])
+}
+
+model MembershipChange {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ membershipId String
+ membership Membership @relation(fields:[membershipId],references:[id],onDelete:Restrict)
+ familyId String
+ action String
+ relatedMembershipId String?
+ creditDelta Int @default(0)
+ reason String
+ staffId String
+ staffName String
+ requestId String
+ requestHash String
+ createdAt DateTime @default(now())
+ @@unique([tenantId,requestId])
+ @@index([tenantId,membershipId,createdAt])
 }

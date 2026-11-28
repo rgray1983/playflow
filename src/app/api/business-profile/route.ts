@@ -1,24 +1,10 @@
+import { withStaff, getStaffTenant } from "@/lib/auth/staff";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-type BusinessProfilePayload = {
-  name?: string;
-  phone?: string | null;
-  email?: string | null;
-  website?: string | null;
-  address1?: string | null;
-  address2?: string | null;
-  city?: string | null;
-  state?: string | null;
-  zip?: string | null;
-  timezone?: string | null;
-};
+import {businessProfileFields,WorkspaceError} from "@/lib/workspaces/rules";
 
-async function getTenant() {
-  const palmettoTenant = await prisma.tenant.findUnique({ where: { slug: "palmetto-playhouse" } });
-  if (palmettoTenant) return palmettoTenant;
-  return prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-}
+async function getTenant() { return getStaffTenant(); }
 
 function serializeTenant(tenant: Awaited<ReturnType<typeof getTenant>>) {
   if (!tenant) return null;
@@ -39,40 +25,25 @@ function serializeTenant(tenant: Awaited<ReturnType<typeof getTenant>>) {
   };
 }
 
-export async function GET() {
+async function handleGET() {
   const tenant = await getTenant();
   return NextResponse.json({ businessProfile: serializeTenant(tenant) });
 }
 
-export async function PUT(request: Request) {
+async function handlePUT(request: Request) {
   const tenant = await getTenant();
 
   if (!tenant) {
     return NextResponse.json({ error: "No tenant found." }, { status: 400 });
   }
 
-  const body = (await request.json()) as BusinessProfilePayload;
-  const name = body.name?.trim();
-
-  if (!name) {
-    return NextResponse.json({ error: "Business name is required." }, { status: 400 });
-  }
-
-  const updatedTenant = await prisma.tenant.update({
-    where: { id: tenant.id },
-    data: {
-      name,
-      phone: body.phone?.trim() || null,
-      email: body.email?.trim() || null,
-      website: body.website?.trim() || null,
-      address1: body.address1?.trim() || null,
-      address2: body.address2?.trim() || null,
-      city: body.city?.trim() || null,
-      state: body.state?.trim() || null,
-      zip: body.zip?.trim() || null,
-      timezone: body.timezone?.trim() || "America/New_York",
-    },
-  });
+  let fields;
+  try{fields=businessProfileFields(await request.json());}catch(error){return NextResponse.json({error:error instanceof WorkspaceError?error.message:"Enter valid business details."},{status:400});}
+  const updatedTenant=await prisma.tenant.update({where:{id:tenant.id},data:fields});
 
   return NextResponse.json({ businessProfile: serializeTenant(updatedTenant) });
 }
+
+export const GET = withStaff("read", handleGET);
+
+export const PUT = withStaff("settings.write", handlePUT);

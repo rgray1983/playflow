@@ -1,0 +1,2 @@
+import Link from "next/link";
+export default function FamilyAccessSettings(){return <section className="mt-5 space-y-3 rounded-xl bg-white p-5"><h3 className="text-lg font-semibold">Family portal assistance</h3><p className="text-sm text-gray-600">Open the family record, then Access & management to add an authorized guardian or create a private parent portal link. Managers verify the intended adult and email before granting access.</p><Link href="/families" className="inline-block rounded-lg border px-4 py-3 font-semibold">Open Families</Link></section>;}

@@ -6,15 +6,21 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:host-access": "node --import tsx --experimental-test-module-mocks --test tests/private-host-access.test.mts",
+    "test": "node --import tsx --experimental-test-module-mocks --test tests/*.test.mts"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "^0.5.1",
+    "@neondatabase/auth": "0.6.0-beta",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "next": "16.2.9",
     "prisma": "^7.8.0",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "svix": "1.96.1",
+    "workflow": "5.2.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

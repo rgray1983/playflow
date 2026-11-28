@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
+import StaffAppShell from "@/components/StaffAppShell";
+import {StaffIdentityProvider} from "@/components/StaffIdentity";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -21,7 +23,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={poppins.variable} suppressHydrationWarning>
-      {children}
+      <StaffIdentityProvider><StaffAppShell>{children}</StaffAppShell></StaffIdentityProvider>
     </body>
     </html>
   );

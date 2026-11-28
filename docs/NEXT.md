@@ -12,18 +12,27 @@ learn from real-world use.
 
 # 🔥 Highest Priority
 
--   Party Manager POS V1
--   Payment History
--   Timeline payment events
--   Commerce Settings integration throughout Party Manager
+The owner-approved execution order is now maintained in [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md). That checklist supersedes older sequencing and stale integration status below.
+
+Current item: **2 — Finish booking changes and cancellation rules (ready to start).** Item 1 email automation is complete for preview testing: the owner received holds, confirmations and unattended reminders with matching provider records, confirmed actual replies reach the business inbox, and accepted cancellation, corrected-contact replacement and expired-hold behavior. The contact-edit replacement gap was fixed and verified in the alternate owned inbox. Validation remains 463 tests plus lint and production build. Next scope is blackout dates/closures, guarded rescheduling, explicit cancellation/deposit/refund behavior, change/cancellation messages and party closeout. Production activation remains item 11.
+
+Sequence: email automation → booking changes/cancellations → payment corrections/recovery → daily closeout/reports → remaining daily workflows → Wix migration preparation → premium facelift → our release checks → sister's trial → feedback fixes → production activation/final import → commercial SaaS onboarding/billing.
+
+The premium facelift is explicitly before the sister's trial. Preserve the approved POS keypad/payment layout. Archiving is sufficient for this release; permanent family deletion stays deferred.
 
 ------------------------------------------------------------------------
 
 # 🟡 High Priority
 
--   Reports Dashboard
--   Guest Check-In improvements
--   Email & SMS automation
+-   Follow `docs/MODULE-COMPLETION-PLAN.md` for module readiness, settings consolidation and safe business enablement.
+
+-   Add public customer booking flow for a Wix booking-page link.
+-   Inspect Wix CMS exports and implement a repeatable migration with source IDs.
+-   Add blackout dates, separate rooms if needed, and guarded rescheduling.
+-   Refine the live dashboard from front-desk use and verify tablet layouts.
+-   Review restored product/admission prices and complete POS acceptance testing; snacks, retail, custom charges and family payment recording are connected.
+-   Extend reports with reconciliation, attendance and membership exports.
+-   Verify transactional email delivery; SMS remains deferred.
 -   Staff assignments for parties
 -   Party completion workflow polish
 
@@ -31,11 +40,10 @@ learn from real-world use.
 
 # 🟢 Medium Priority
 
--   Walk-In POS
--   Membership billing
+-   Recurring membership billing and self-service purchases
 -   Retail / concessions
 -   Inventory tracking
--   Gift cards
+-   Gift cards (deferred; not needed now)
 -   Store credit
 
 ------------------------------------------------------------------------
@@ -65,12 +73,22 @@ Ideas worth remembering but not actively planning.
 
 # Recently Completed
 
+-   Workflow/settings review: honest module readiness, POS product settings, narrow-screen settings navigation, safe membership-plan disabling and stronger validation (`docs/reviews/2026-10-19-workflow-review.md`).
+
+-   Admission bills with configured taxes/fees, recorded payments, printable receipts, real family POS and paid membership/visit-pack activation (Sprint 014; Square charging remains pending).
+-   Real open-play family intake, child waivers, admission/member visit recording and checkout (Sprint 013; payment collection remains separate).
+-   Parent family management, child archive/restore, saved/printable forms, and private history (Sprint 012).
+-   Parent booking through signed rental agreement and unpaid, expiring hold (Sprint 011; Square checkout remains pending).
 -   ✅ Commerce Settings V1
 -   ✅ Booking workflow
 -   ✅ RSVP & Guest Intake
 -   ✅ Party Workflow
 -   ✅ Event Log / Incidents
 -   ✅ Party Control Center Dashboard
+-   ✅ Party payment recording, history, and payment timeline entries
+-   ✅ Private host tokens independent of guest invitations (Sprint 005)
+-   Preview: staff login, explicit approvals, enforced roles, and business
+    isolation (Sprint 006; owner onboarding verification remains pending)
 
 ------------------------------------------------------------------------
 
@@ -86,3 +104,15 @@ Before starting any sprint, ask:
 
 If the answer to any of these is "no", rethink the sprint before
 implementation.
+
+## Shared checkout and Square foundation (2026-10-19)
+
+Implemented shared POS controls, Check-In order sidebar and family checkout popup, party deposit/balance checkout and family extras, staff booking deposit entry, parent deposit entry after rental signing, and central Payment Providers settings. Square Web Payments SDK / OAuth / Payments API / signed webhook handlers are implemented with encrypted credentials, durable retry references and pending-payment recovery. Existing manual collection remains.
+
+Follow `docs/SQUARE-SETUP.md` to configure and authorize a Sandbox seller, then complete connected-account and browser verification. No Square account is connected by this code change. Terminal hardware, automated booking confirmation/email, refunds and manager REVIEW resolution remain later work. Sandbox records must be excluded from live reporting and development bookings resolved before launch.
+
+## SaaS onboarding foundation (2026-10-21)
+
+Implemented verified-owner self-service workspace creation at `/start`, an atomic empty business/owner/commerce setup, Company Settings → Getting Started, tenant-specific shell names and live business-scoped dashboard counts. Customer payment settings no longer ask businesses to configure developer secrets. Existing workspace claim and staff approval remain protected.
+
+PlayFlow subscription billing is explicitly unavailable; creating a workspace does not create a paid subscription. Other businesses remain blocked from using Palmetto-specific legal forms. See the review above for release blockers and the implementation sequence.

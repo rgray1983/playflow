@@ -1,34 +1,9 @@
-import { randomBytes } from "crypto";
+import {createStaffBookingResponse} from "@/lib/booking/staff";
+import { withStaff, getStaffTenant } from "@/lib/auth/staff";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@/generated/prisma/client";
 
-type CreateEventPayload = {
-  eventTypeId?: string;
-  packageId?: string;
-  packageName?: string;
-  title?: string;
-  eventDate?: string;
-  startTime?: string;
-  endTime?: string;
-  guestOfHonor?: string;
-  parentFirstName?: string;
-  parentLastName?: string;
-  email?: string;
-  phone?: string;
-  notes?: string;
-  packagePrice?: number;
-  depositAmount?: number;
-  balanceDue?: number;
-  depositStatus?: "pending" | "cash" | "card" | "waived";
-  addOns?: { id: string; name: string; price: number }[];
-};
-
-async function getTenant() {
-  const palmettoTenant = await prisma.tenant.findUnique({ where: { slug: "palmetto-playhouse" } });
-  if (palmettoTenant) return palmettoTenant;
-  return prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-}
+async function getTenant() { return getStaffTenant(); }
 
 function jsonError(error: unknown, fallbackMessage: string, status = 500) {
   console.error(fallbackMessage, error);
@@ -39,35 +14,6 @@ function isMissingIncidentTableError(error: unknown) {
   if (!error || typeof error !== "object") return false;
   const message = error instanceof Error ? error.message : JSON.stringify(error);
   return message.includes("EventIncidentReport") && (message.includes("does not exist") || message.includes("TableDoesNotExist"));
-}
-
-function toDecimal(value: unknown) {
-  if (value === null || value === undefined || value === "") return new Prisma.Decimal(0);
-  const parsed = Number(value);
-  return new Prisma.Decimal(Number.isFinite(parsed) ? parsed : 0);
-}
-
-function parseEventDate(value: string | undefined) {
-  if (!value) return new Date();
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-}
-
-function combineDateAndTime(dateValue: string | undefined, timeValue: string | undefined) {
-  const date = parseEventDate(dateValue);
-  const cleanTime = timeValue?.trim() || "12:00 PM";
-  const parsed = new Date(`${date.toDateString()} ${cleanTime}`);
-  return Number.isNaN(parsed.getTime()) ? date : parsed;
-}
-
-function addDuration(startTime: Date, minutes = 120) {
-  return new Date(startTime.getTime() + minutes * 60 * 1000);
-}
-
-function toPaymentMethod(value: CreateEventPayload["depositStatus"]) {
-  if (value === "cash") return "CASH";
-  if (value === "card") return "CARD";
-  return null;
 }
 
 function normalizeCount(value: bigint | number | string | null | undefined) {
@@ -127,6 +73,9 @@ function normalizePublicUrl(url: string | null | undefined, publicOrigin: string
 
 function serializeParty(party: {
   id: string;
+  familyId?: string | null;
+  primaryParentId?: string | null;
+  pricingSnapshot?: unknown;
   eventNumber: string | null;
   title: string;
   eventDate: Date;
@@ -146,10 +95,11 @@ function serializeParty(party: {
   balanceDue: unknown;
   notes: string | null;
   inviteToken: string | null;
+  hostToken: string | null;
   inviteUrl: string | null;
   incidentCount?: number;
   timelineItems?: { id: string; title: string; body: string | null; icon: string | null; createdAt: Date }[];
-  payments?: { id: string; amount: unknown; method: string; notes: string | null; collectedAt: Date; createdAt: Date }[];
+  payments?: { staffName?: string | null; purpose?: string; status?: string; id: string; amount: unknown; method: string; notes: string | null; collectedAt: Date; createdAt: Date }[];
   guests?: {
     id: string;
     guestName: string | null;
@@ -159,6 +109,7 @@ function serializeParty(party: {
     status: string;
     rsvpStatus?: string | null;
     waiverStatus?: string | null;
+    waiverChildId?: string | null;
     waiverSignedAt?: Date | null;
     declinedAt?: Date | null;
     declineReason?: string | null;
@@ -171,6 +122,9 @@ function serializeParty(party: {
 
   return {
     id: party.id,
+    familyId: party.familyId ?? null,
+    primaryParentId: party.primaryParentId ?? null,
+    pricing: party.pricingSnapshot ?? null,
     eventNumber: party.eventNumber,
     title: party.title,
     eventDate: party.eventDate,
@@ -191,6 +145,7 @@ function serializeParty(party: {
     balanceDue: Number(party.balanceDue ?? 0),
     notes: party.notes ?? "",
     inviteToken: party.inviteToken,
+    hostToken: party.hostToken,
     inviteUrl,
     incidentCount: party.incidentCount ?? 0,
     timelineItems: party.timelineItems ?? [],
@@ -199,7 +154,9 @@ function serializeParty(party: {
       amount: Number(payment.amount ?? 0),
       method: payment.method,
       notes: payment.notes ?? "",
-      staff: "Staff",
+      staff: payment.staffName ?? "Staff (legacy)",
+      purpose: payment.purpose ?? "BALANCE",
+      status: payment.status ?? "PAID",
       collectedAt: payment.collectedAt,
       createdAt: payment.createdAt,
     })),
@@ -211,7 +168,7 @@ function serializeParty(party: {
       parentName: guest.parentName ?? null,
       status: guest.status,
       rsvpStatus: guest.rsvpStatus ?? "ATTENDING",
-      waiverStatus: guest.waiverStatus ?? "NEEDED",
+      waiverStatus: guest.waiverStatus === "SIGNED" && !guest.waiverChildId ? "NEEDED" : guest.waiverStatus ?? "NEEDED",
       waiverSignedAt: guest.waiverSignedAt ?? null,
       declinedAt: guest.declinedAt ?? null,
       declineReason: guest.declineReason ?? null,
@@ -221,20 +178,10 @@ function serializeParty(party: {
   };
 }
 
-function createToken() {
-  return randomBytes(18).toString("base64url");
-}
 
-function createUrl(publicOrigin: string, path: string, token: string) {
-  return `${publicOrigin.replace(/\/$/, "")}/${path}/${token}`;
-}
 
-async function nextEventNumber(tenantId: string) {
-  const count = await prisma.party.count({ where: { tenantId } });
-  return `EVT-${String(count + 1).padStart(6, "0")}`;
-}
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const tenant = await getTenant();
     if (!tenant) return NextResponse.json({ events: [] });
@@ -262,102 +209,5 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
-  try {
-    const tenant = await getTenant();
-    if (!tenant) return NextResponse.json({ error: "No tenant found. Create a tenant before adding events." }, { status: 400 });
-
-    let body: CreateEventPayload;
-    try {
-      body = (await request.json()) as CreateEventPayload;
-    } catch (error) {
-      return jsonError(error, "Invalid event request body.", 400);
-    }
-
-    if (!body.eventTypeId) return NextResponse.json({ error: "Event type is required." }, { status: 400 });
-    if (!body.packageId) return NextResponse.json({ error: "Package is required." }, { status: 400 });
-
-    const parentFirstName = body.parentFirstName?.trim() || "";
-    const parentLastName = body.parentLastName?.trim() || "";
-    const customerName = `${parentFirstName} ${parentLastName}`.trim();
-    if (!customerName) return NextResponse.json({ error: "Customer name is required." }, { status: 400 });
-
-    const publicOrigin = getRequestOrigin(request);
-    const eventDate = parseEventDate(body.eventDate);
-    const startTime = combineDateAndTime(body.eventDate, body.startTime);
-    const endTime = body.endTime ? combineDateAndTime(body.eventDate, body.endTime) : addDuration(startTime);
-    const eventNumber = await nextEventNumber(tenant.id);
-    const inviteToken = createToken();
-    const inviteUrl = createUrl(publicOrigin, "rsvp", inviteToken);
-    const confirmationToken = createToken();
-    const confirmationUrl = createUrl(publicOrigin, "confirm-party", confirmationToken);
-    const confirmationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    const depositMethod = toPaymentMethod(body.depositStatus);
-    const depositAmount = body.depositStatus === "waived" ? new Prisma.Decimal(0) : toDecimal(body.depositAmount);
-    const balanceDue = toDecimal(body.balanceDue);
-
-    const event = await prisma.$transaction(async (tx) => {
-      const party = await tx.party.create({
-        data: {
-          tenantId: tenant.id,
-          eventNumber,
-          inviteToken,
-          inviteUrl,
-          confirmationToken,
-          confirmationUrl,
-          confirmationExpiresAt,
-          eventTypeId: body.eventTypeId,
-          packageId: body.packageId,
-          title: body.title?.trim() || `${body.guestOfHonor || customerName} Booking`,
-          eventDate,
-          startTime,
-          endTime,
-          status: "PENDING",
-          workflowStep: "PENDING",
-          packageName: body.packageName?.trim() || null,
-          guestOfHonor: body.guestOfHonor?.trim() || null,
-          depositAmount,
-          depositStatus: "PENDING",
-          depositMethod,
-          balanceDue,
-          notes: body.notes?.trim() || null,
-        },
-      });
-
-      for (const addOn of body.addOns ?? []) {
-        await tx.partyAddOnItem.create({
-          data: {
-            tenantId: tenant.id,
-            partyId: party.id,
-            partyAddOnId: addOn.id,
-            quantity: 1,
-            unitPrice: toDecimal(addOn.price),
-            totalPrice: toDecimal(addOn.price),
-          },
-        });
-      }
-
-      await tx.eventTimelineItem.createMany({
-        data: [
-          { tenantId: tenant.id, partyId: party.id, icon: "…", title: "Pending Hold Created", body: `${customerName} created ${eventNumber}. Hold expires in 48 hours unless confirmed.` },
-          { tenantId: tenant.id, partyId: party.id, icon: "✉", title: "Confirmation Link Created", body: body.email ? `Confirmation should be sent to ${body.email}: ${confirmationUrl}` : `No email address was entered. Confirmation link: ${confirmationUrl}` },
-          { tenantId: tenant.id, partyId: party.id, icon: "🔗", title: "RSVP Link Generated", body: `Guest RSVP and waiver link created: ${inviteUrl}` },
-          { tenantId: tenant.id, partyId: party.id, icon: "$", title: "Deposit Authorized Only", body: body.depositStatus === "waived" ? "Deposit was waived by staff." : "Deposit/card info may be saved, but the deposit should not be processed until confirmation." },
-        ],
-      });
-
-      return tx.party.findUniqueOrThrow({
-        where: { id: party.id },
-        include: {
-          guests: { orderBy: { createdAt: "asc" } },
-          timelineItems: { orderBy: { createdAt: "desc" } },
-          payments: { orderBy: { collectedAt: "desc" } },
-        },
-      });
-    });
-
-    return NextResponse.json({ event: serializeParty({ ...event, incidentCount: 0 }, publicOrigin) });
-  } catch (error) {
-    return jsonError(error, "Unable to create event.");
-  }
-}
+export const POST = withStaff("parties.write",createStaffBookingResponse);
+export const GET = withStaff("read", handleGET);
