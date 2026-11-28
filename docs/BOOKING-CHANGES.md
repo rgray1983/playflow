@@ -14,7 +14,7 @@ Reopening removes the block from availability while retaining who created/remove
 
 ## Reschedule an existing party
 
-Open the Individual Party Manager and choose **Reschedule**. Review current booking/payment information, choose an available date/time, provide a staff reason and acknowledge the change before saving.
+Choose **Reschedule** on a Party Control Center card or inside the Individual Party Manager. Both open the same booking-change form. Review current booking/payment information, choose an available date/time, provide a staff reason and acknowledge the change before saving.
 
 - Only unstarted, active bookings may move; an unpaid hold must not have expired.
 - Availability is rechecked under the shared business reservation lock at save time. Closures, other parties, setup and turnaround apply. Stale open dialogs are rejected.
@@ -27,7 +27,7 @@ The before/after schedule and financial snapshots, staff identity, reason, reque
 
 ## Cancel and retain history
 
-Use **Cancel Party** in the party manager. Review recorded payments and the original signed agreement, provide a staff reason and acknowledge the operation.
+Use **Cancel** on a Party Control Center card or **Cancel Party** in the party manager. Both open the same current-booking review form with a staff reason field and acknowledgment. Review recorded payments and the original signed agreement before confirming. Errors stay inside the dialog; the card list refreshes after a successful cancellation.
 
 Cancellation releases the reserved time and excludes the cancelled balance from active booking collections. It does not issue a refund/credit, charge a card, delete transactions or erase signed forms. The saved balance is labelled historical in staff and parent views. Refund decisions remain governed by the signed agreement and the separate payment workflow (launch item 3); no universal refundable/non-refundable rule is invented by this action.
 
@@ -53,8 +53,8 @@ The additive migration `202611280001_booking_changes` was applied once to the or
 
 1. Add a test closure on a free future day; verify parent and staff booking slots are unavailable. Include a timed closure that overlaps only party setup. Try a closure across an existing booking and confirm rejection.
 2. Reopen the block and confirm booking availability returns.
-3. Create a confirmed booking in an owned test inbox, record its price/deposit/balance and rental version, then reschedule it. Check calendar, Parent Portal, existing invite/host links and the received update. Verify financial values and the original signed agreement stayed intact. Leave a guest invitation open before moving the party; submitting it afterward should ask for a refresh.
-4. Cancel that booking. Check the cancellation email, historical money labels, retained payments and stopped reminders. No refund/credit should appear merely from cancellation.
+3. Create a confirmed booking in an owned test inbox, record its price/deposit/balance and rental version, then reschedule it using the card action. Also verify the same form is available inside the party. Check calendar, Parent Portal, existing invite/host links and the received update. Verify financial values and the original signed agreement stayed intact. Leave a guest invitation open before moving the party; submitting it afterward should ask for a refresh.
+4. Cancel that booking from the Party Control Center card, entering a reason in the shared form. Check the cancellation email, historical money labels, retained payments and stopped reminders. No refund/credit should appear merely from cancellation.
 5. Cancel an unpaid hold from its parent's portal and check the parent-attributed history and cancellation notice. An expired hold alone should send nothing further.
 6. Review closeout with a nonzero balance or checked-in guests and confirm completion is blocked until resolved. Money-provider hardware/refund acceptance stays on the later payment checklist.
 
