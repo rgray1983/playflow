@@ -100,6 +100,7 @@ enum EventPaymentMethod {
 }
 
 model Tenant {
+  paymentRecoveries PaymentRecoveryEvent[]
   bookingClosures BookingClosure[]
   bookingChanges BookingChange[]
   membershipChanges MembershipChange[]
@@ -407,6 +408,7 @@ model MembershipPlan {
 }
 
 model Membership {
+  paymentSuspended Boolean @default(false)
   visitCreditAdjustment Int @default(0)
   renewedFromId String? @unique
   changes MembershipChange[]
@@ -668,6 +670,13 @@ model PartyAddOnItem {
 }
 
 model EventPayment {
+  reversalOfId String? @unique
+  reversalOf EventPayment? @relation("EventPaymentReversal",fields:[reversalOfId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  reversal EventPayment? @relation("EventPaymentReversal")
+  correctionSnapshot Json?
+  providerCheckoutId String?
+  providerCheckout ProviderCheckout? @relation(fields:[providerCheckoutId],references:[id],onDelete:Restrict)
+  balanceAppliedCents Int?
   providerMode String?
   id            String             @id @default(cuid())
   tenantId      String
@@ -694,6 +703,7 @@ model EventPayment {
   @@index([method])
   @@index([status])
   @@index([collectedAt])
+  @@index([providerCheckoutId])
 }
 
 model EventTimelineItem {
@@ -809,6 +819,12 @@ model CounterSale {
   @@index([tenantId, familyId, createdAt])
 }
 model CounterPayment {
+  reversalOfId String? @unique
+  reversalOf CounterPayment? @relation("CounterPaymentReversal",fields:[reversalOfId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  reversal CounterPayment? @relation("CounterPaymentReversal")
+  correctionSnapshot Json?
+  providerCheckoutId String?
+  providerCheckout ProviderCheckout? @relation(fields:[providerCheckoutId],references:[id],onDelete:Restrict)
   providerMode String?
   id String @id @default(cuid())
   tenantId String
@@ -826,6 +842,7 @@ model CounterPayment {
   sale CounterSale @relation(fields:[saleId],references:[id],onDelete:Restrict)
   @@unique([tenantId, requestId])
   @@index([saleId, collectedAt])
+  @@index([providerCheckoutId])
 }
 
 model CounterProduct {
@@ -865,6 +882,12 @@ model PaymentConnection {
 }
 
 model ProviderCheckout {
+  recoveryEvents PaymentRecoveryEvent[]
+  paymentReceivedAt DateTime?
+  originalLocationId String?
+  originalMerchantId String?
+  counterPayments CounterPayment[]
+  partyPayments EventPayment[]
   channel String @default("CARD")
   readerState String?
   readerOrderId String?
@@ -890,6 +913,7 @@ model ProviderCheckout {
   tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
   @@unique([tenantId,requestId])
   @@index([tenantId,status])
+  @@index([tenantId,mode,paymentReceivedAt])
 }
 
 model BookingMessage {
@@ -1021,6 +1045,12 @@ model CommunicationJobState {
  failedAt DateTime?
 }
 model PaymentRefund {
+ protocolVersion Int @default(0)
+ source String @default("PLAYFLOW")
+ failureCode String?
+ attemptedAt DateTime?
+ attemptCount Int @default(0)
+ lastCheckedAt DateTime?
  id String @id @default(cuid())
  tenantId String
  tenant Tenant @relation(fields:[tenantId],references:[id])
@@ -1039,6 +1069,7 @@ model PaymentRefund {
  updatedAt DateTime @updatedAt
  @@unique([tenantId,requestId])
  @@index([tenantId,createdAt])
+ @@index([tenantId,checkoutId,status])
 }
 
 model FamilyChange {
@@ -1080,4 +1111,20 @@ model MembershipChange {
  createdAt DateTime @default(now())
  @@unique([tenantId,requestId])
  @@index([tenantId,membershipId,createdAt])
+}
+
+model PaymentRecoveryEvent {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ checkoutId String
+ checkout ProviderCheckout @relation(fields:[checkoutId],references:[id],onDelete:Restrict)
+ staffId String
+ staffName String
+ action String
+ beforeStatus String
+ afterStatus String
+ note String?
+ createdAt DateTime @default(now())
+ @@index([tenantId,checkoutId,createdAt])
 }

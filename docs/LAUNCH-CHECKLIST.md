@@ -54,15 +54,21 @@ Owner preview acceptance recorded November 28. Database evidence matched the con
 
 Validation: 504 automated tests, changed-source lint and production build pass. The additive migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md).
 
-## 3. Finish payment corrections and recovery — QUEUED
+## 3. Finish payment corrections and recovery — IN PROGRESS / PREVIEW ACCEPTANCE
 
-- [ ] Connected Square Sandbox partial/full refund acceptance.
-- [ ] Cash/manual payment corrections with manager authorization and an audit trail.
-- [ ] Manager resolution for pending/uncertain payments and refunds; no duplicate collection.
-- [ ] Confirm effects on booking balances, receipts and memberships are explicit.
-- [ ] Prepare Square Live and iPad Reader acceptance checklist for items 8/11.
+- [x] Implement shared Square partial/full refund review with durable reservation/idempotency, original source verification and Commerce rules.
+- [x] Implement owner/manager correction of incorrectly recorded manual payments using retained original records and linked reversals.
+- [x] Implement audited rechecking of pending/review payments, lost online reader-reference verification and full return of unallocated received funds.
+- [x] Expose explicit effects on booking balances, counter receipts, reports and membership access/term history.
+- [x] Safeguard old uncertain refunds; import verified Square refund history without duplicate allocation or another money movement.
+- [x] Owner confirmed the first connected-Sandbox refund works; surfaced direct actions in the Party Payments & refunds tab and Family records after discoverability feedback.
+- [ ] Owner acceptance of the refined interface, remaining/full refund and receipt/report reconciliation.
+- [ ] Owner manual correction, repayment and membership suspension/term-preservation acceptance.
+- [ ] Owner unresolved-payment review/permission acceptance. Physical reader, offline/cancellation and Live checks stay in items 8/11.
 
-Done when a cashier's mistake, a cancellation or a lost provider response has a clear, safe recovery path.
+The owner selected: refunds keep original bills settled; reversing an entry recorded by mistake restores its amount due. Booking-operation notes remain optional; financial actions use their own policy/acknowledgment. Automated validation: 553 tests and changed-source lint pass. The additive payment-recovery migration is applied to the original database. Production build passes. Use the configured test-branch preview for the remaining owner Sandbox acceptance. See [PAYMENT-RECOVERY.md](PAYMENT-RECOVERY.md).
+
+Done when a cashier's mistake, a cancellation or a lost provider response has a clear, safe recovery path. Item 3 is not complete until owner preview acceptance; direct external reimbursements after a failed Square refund and physical offline-reader proof require the documented external/provider process.
 
 ## 4. Finish daily closeout and useful reports — QUEUED
 

@@ -22,15 +22,17 @@ function Toggle({
   label,
   checked,
   onChange,
+  disabled=false,
 }: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <label className="flex items-center justify-between gap-4 rounded-[10px] bg-white px-4 py-3 text-sm font-semibold text-[#1E293B]">
       <span>{label}</span>
-      <input checked={checked} onChange={(event) => onChange(event.target.checked)} type="checkbox" />
+      <input disabled={disabled} checked={checked} onChange={(event) => onChange(event.target.checked)} type="checkbox" />
     </label>
   );
 }
@@ -287,14 +289,14 @@ export default function CommerceSettings({onProviders}:{onProviders:()=>void}) {
 
     if (activeTab === "Refunds") {
       return (
-        <SettingsSection title="Refunds" description="Control full refunds, partial refunds, store credit, and approval requirements.">
+        <SettingsSection title="Refunds" description="Control new Square refund requests. Refunds keep the original bill settled. Existing requests can still be checked when new refunds are disabled.">
           <div className="grid grid-cols-2 gap-3">
             <Toggle label="Refunds Enabled" checked={settings.refundRules.enabled} onChange={(enabled) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, enabled } }))} />
             <Toggle label="Allow Full Refund" checked={settings.refundRules.allowFullRefund} onChange={(allowFullRefund) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, allowFullRefund } }))} />
             <Toggle label="Allow Partial Refund" checked={settings.refundRules.allowPartialRefund} onChange={(allowPartialRefund) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, allowPartialRefund } }))} />
-            <Toggle label="Allow Store Credit" checked={settings.refundRules.allowStoreCredit} onChange={(allowStoreCredit) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, allowStoreCredit } }))} />
+            <Toggle label="Store Credit (not available yet)" disabled checked={false} onChange={(allowStoreCredit) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, allowStoreCredit } }))} />
             <Toggle label="Require Reason" checked={settings.refundRules.requireReason} onChange={(requireReason) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, requireReason } }))} />
-            <Toggle label="Manager Approval Required" checked={settings.refundRules.requireManagerApproval} onChange={(requireManagerApproval) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, requireManagerApproval } }))} />
+            <Toggle label="Owner / Manager Required" disabled checked={true} onChange={(requireManagerApproval) => setSettings((current) => ({ ...current, refundRules: { ...current.refundRules, requireManagerApproval } }))} />
           </div>
         </SettingsSection>
       );

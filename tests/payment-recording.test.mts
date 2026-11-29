@@ -18,6 +18,7 @@ const tx = {
   waiver:{findFirst:async()=>({id:"signed-rental-agreement"})},
   commerceSettings: {findUnique:async()=>settings},
   eventPayment: {
+    groupBy:async({where}:any)=>["CASH","CARD","OTHER"].map(method=>({method,_sum:{amount:payments.filter(p=>p.purpose===where.purpose&&p.method===method&&p.status==="PAID").reduce((sum,p)=>sum+Number(p.amount),0)}})),
     findFirst:async({where}:{where:Record<string,unknown>})=>payments.find(p=>p.requestId===where.requestId),
     aggregate:async()=>({_sum:{amount:payments.filter(p=>p.purpose==="DEPOSIT").reduce((sum,p)=>sum+Number(p.amount),0)}}),
     create:async({data}:{data:Record<string,unknown>})=>{const payment={id:`payment-${payments.length+1}`,...data};payments.push(payment);return payment;},
@@ -64,3 +65,5 @@ test("online deposit preflight requires the signed rental agreement before any c
  guarded.waiver.findFirst=async()=>({id:"agreement"});
  await recordPartyPayment(guarded,{tenantId:"tenant",employeeId:"staff",name:"Cashier"},"party",payload(),{validateOnly:true});assert.equal(payments.length,0);
 });
+
+test("fully reversed tender entries do not block recording the correct method when split payments are disabled",async()=>{settings.checkoutRules.allowSplitPayments=false;payments.push({id:'wrong',purpose:'BALANCE',method:'CASH',status:'PAID',amount:100},{id:'reverse',purpose:'BALANCE',method:'CASH',status:'PAID',amount:-100});assert.equal((await submit(payload({purpose:'BALANCE',method:'card'}))).status,200);});

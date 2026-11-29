@@ -143,20 +143,21 @@ export async function recordCounterPayment(tx: DB, staff: VisitStaff, input: Rec
         throw new FormError("Payment exceeds the remaining amount due.", 409);
     if (!settings.checkoutRules.allowPartialPayments && amountCents < due)
         throw new FormError("Partial payments are disabled in Commerce Settings.");
-    if (!settings.checkoutRules.allowSplitPayments && sale.payments.some(p => p.method !== input.method))
+    if (!settings.checkoutRules.allowSplitPayments && sale.payments.some(p => p.method !== input.method && sale.payments.filter(entry=>entry.method===p.method).reduce((sum,entry)=>sum+entry.amountCents,0)>0))
         throw new FormError("Additional split payments are disabled in Commerce Settings.");
-    if(amountCents===due&&sale.membership&&(sale.membership.tenantId!==staff.tenantId||sale.membership.familyId!==sale.familyId||sale.membership.status!=="PENDING"||(sale.membership.termsSnapshot as MemberTerms|null)?.version!==1))throw new FormError("The saved membership needs manager review before payment.",409);
+    if(amountCents===due&&sale.membership&&(sale.membership.tenantId!==staff.tenantId||sale.membership.familyId!==sale.familyId||(sale.membership.status!=="PENDING"&&!sale.payments.some(p=>!!p.reversalOfId))||(sale.membership.termsSnapshot as MemberTerms|null)?.version!==1))throw new FormError("The saved membership needs manager review before payment.",409);
     if(execution.validateOnly)return {saleId,paymentId:"",replayed:false};
-    const payment = await tx.counterPayment.create({ data: { tenantId: staff.tenantId, saleId, requestId, requestHash: hash, amountCents, method: input.method, methodLabel: execution.sourceLabel??method.label, providerMode:execution.sourceMode??null, notes, staffId: staff.employeeId, staffName: staff.name } });
+    const payment = await tx.counterPayment.create({ data: { tenantId: staff.tenantId, saleId, requestId, requestHash: hash, amountCents, method: input.method, methodLabel: execution.sourceLabel??method.label, providerMode:execution.sourceMode??null, providerCheckoutId:execution.providerCheckoutId??null, ...(execution.collectedAt?{collectedAt:execution.collectedAt}:{}), notes, staffId: staff.employeeId, staffName: staff.name } });
     if (amountCents === due) {
         await tx.counterSale.update({ where: { id: sale.id }, data: { status: "PAID" } });
         if (sale.membership) {
-            if (sale.membership.tenantId !== staff.tenantId || sale.membership.familyId !== sale.familyId || sale.membership.status !== "PENDING")
+            if (sale.membership.tenantId !== staff.tenantId || sale.membership.familyId !== sale.familyId || (sale.membership.status !== "PENDING"&&!sale.payments.some(p=>!!p.reversalOfId)))
                 throw new FormError("This membership needs manager review before payment.", 409);
             const now = new Date(), terms = sale.membership.termsSnapshot as MemberTerms;
             if (!terms || terms.version !== 1)
                 throw new FormError("The saved membership terms need review.", 409);
-            await tx.membership.update({ where: { id: sale.membership.id }, data: { status: "ACTIVE", startsAt: now, endsAt: memberEnd(terms, now) } });
+            if(sale.membership.status==="PENDING")await tx.membership.update({ where: { id: sale.membership.id }, data: { status: "ACTIVE", startsAt: now, endsAt: memberEnd(terms, now) } });
+            else if(sale.membership.paymentSuspended)await tx.membership.update({where:{id:sale.membership.id,tenantId:staff.tenantId},data:{paymentSuspended:false,...(sale.membership.status==="PAUSED"?{status:sale.membership.endsAt&&sale.membership.endsAt<=now?"EXPIRED":"ACTIVE"}:{})}});
         }
     }
     return { saleId, paymentId: payment.id, replayed: false };
