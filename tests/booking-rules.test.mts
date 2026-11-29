@@ -31,6 +31,7 @@ test("phone matching tolerates common US formatting", () => { assert.equal(norma
 
 function database(parties: object[] = [], parents: object[] = [], missingPackage = false) {
   return {
+    bookingClosure:{findMany:async()=>[],findFirst:async()=>null},
     eventType:{findFirst:async()=>({id:"type"})},
     package:{findFirst:async()=>missingPackage ? null : ({id:"pkg",eventTypeId:"type",name:"Party",price:300,depositAmount:100,durationMinutes:120})},
     partyAddOn:{findMany:async()=>[]}, commerceSettings:{findUnique:async()=>null},
@@ -60,7 +61,7 @@ test("customer records are linked, reused only for matching contact and name, an
 test("confirmation and restore reject expired holds and live conflicts", async () => {
   const { assertReservation } = await import("../src/lib/booking/service");
   const party = { id:"p",tenantId:"tenant",startTime:new Date("2027-01-10T17:00Z"),endTime:new Date("2027-01-10T19:00Z"),confirmationExpiresAt:new Date("2020-01-01"),confirmedAt:null };
-  const db = { tenant:{findUniqueOrThrow:async()=>tenant},party:{findFirst:async()=>({id:"conflict"})} } as unknown as Prisma.TransactionClient;
+  const db = { bookingClosure:{findFirst:async()=>null},tenant:{findUniqueOrThrow:async()=>tenant},party:{findFirst:async()=>({id:"conflict"})} } as unknown as Prisma.TransactionClient;
   await assert.rejects(assertReservation(db,party), (error: unknown) => error instanceof BookingError && error.status === 410);
   await assert.rejects(assertReservation(db,{...party,confirmationExpiresAt:null}), (error: unknown) => error instanceof BookingError && error.status === 409);
 });

@@ -39,15 +39,20 @@ Contact correction found during acceptance: the old address was protected, but s
 
 Email acceptance completed November 27: the owner sent a real reply and received it in the business inbox. A fresh signed booking was left unpaid and its test hold deadline shortened. After that deadline, the parent portal showed Hold expired with no deposit checkout; the database retained an unconfirmed unpaid booking with one delivered hold and zero confirmation/reminder messages. No additional email reached the owner. Item 1 is complete for the current preview; production activation, permanent URLs and live-recipient launch controls remain item 11.
 
-## 2. Finish booking changes and cancellation rules — NEXT
+## 2. Finish booking changes and cancellation rules — COMPLETE FOR PREVIEW TESTING
 
-- [ ] Blackout dates/closures.
-- [ ] Rescheduling with fresh availability, setup and overlap checks.
-- [ ] Explicit cancellation/deposit/refund policy and accurate retained history.
-- [ ] Reschedule/cancellation messages and obsolete-reminder handling.
-- [ ] Review final party closeout, guests checked out and balances settled.
+- [x] Manager-owned full-day/timed closures with timezone/DST handling, overlap rejection and retained reopening history.
+- [x] Rescheduling with current availability/setup/turnaround checks, stale-request protection, automatic before/after audit and retained price/payments/documents/links.
+- [x] Cancellation review releases time, preserves history, labels old balances historical and never automatically refunds or credits money.
+- [x] Editable reschedule/cancellation notices, revision/state guards and retirement of obsolete unattempted messages.
+- [x] Automated closeout guards for balances, checked-in guests and pending payments/refunds.
+- [x] Owner confirmed closures, rescheduling and cancellation controls work in the preview.
+- [x] Owner confirmed receipt of both new email types. The reschedule email was found in Spam; provider delivery and actual receipt are confirmed.
+- [x] Written staff notes are optional for closure creation/reopening, rescheduling and cancellation. Automatic actor/time/change history and cancellation acknowledgment remain required.
 
-Done when staff can change or cancel a party without double-booking, losing money/history, or emailing stale details.
+Owner preview acceptance recorded November 28. Database evidence matched the confirmed-party reschedule, the retired old reminder, its replacement at the new time, and cancellation of the old unpaid hold. No manual live-money/refund/hardware or closeout acceptance is claimed here; those remain in items 3, 4 and 11. Inbox placement remains part of launch email review.
+
+Validation: 504 automated tests, changed-source lint and production build pass. The additive migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md).
 
 ## 3. Finish payment corrections and recovery — QUEUED
 

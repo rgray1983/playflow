@@ -7,7 +7,7 @@ const parent:any={id:"parent",familyId:"family",tenantId:"tenant",authUserId:"cu
 const child={id:"child",tenantId:"tenant",familyId:"family",firstName:"Birthday",lastName:"Child",active:true,dateOfBirth:null};
 const pkg:any={id:"package",tenantId:"tenant",eventTypeId:"type",name:"Party",price:300,depositAmount:100,durationMinutes:120,active:true};
 const staff={tenantId:"tenant",employeeId:"trusted-staff",name:"Venue Cashier"};
-const db:any={
+const db:any={bookingClosure:{findMany:async()=>[],findFirst:async()=>null},
  tenant:{findUniqueOrThrow:async()=>tenant},
  parent:{findFirst:async({where}:any)=>where.tenantId===parent.tenantId&&(where.authUserId?where.authUserId===parent.authUserId:where.id===parent.id&&where.familyId===parent.familyId)?parent:null,update:async({where,data}:any)=>{assert.equal(where.tenantId,"tenant");Object.assign(parent,data);return parent;}},
  child:{findFirst:async({where}:any)=>where.id===child.id&&where.tenantId===child.tenantId&&where.familyId===child.familyId?child:null},

@@ -14,7 +14,9 @@ learn from real-world use.
 
 The owner-approved execution order is now maintained in [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md). That checklist supersedes older sequencing and stale integration status below.
 
-Current item: **2 — Finish booking changes and cancellation rules (ready to start).** Item 1 email automation is complete for preview testing: the owner received holds, confirmations and unattended reminders with matching provider records, confirmed actual replies reach the business inbox, and accepted cancellation, corrected-contact replacement and expired-hold behavior. The contact-edit replacement gap was fixed and verified in the alternate owned inbox. Validation remains 463 tests plus lint and production build. Next scope is blackout dates/closures, guarded rescheduling, explicit cancellation/deposit/refund behavior, change/cancellation messages and party closeout. Production activation remains item 11.
+Current milestone: **2 — Booking changes and cancellations accepted for preview testing; merge next.** The owner confirmed closures, rescheduling/cancellation controls and both new emails. The reschedule email reached Spam and was located by the owner; inbox placement remains a launch review item. Written staff notes are optional, while automatic audit history and the cancellation acknowledgment remain required. Validation: 504 tests, changed-source lint and production build pass. The additive migration is applied to the original database. See BOOKING-CHANGES.md.
+
+Next after merging: **3 — Payment corrections and recovery.** Finish Sandbox refund acceptance, audited cash/manual corrections and uncertain-payment recovery before moving to daily closeout/reports. Item 1 and item 2 are complete for preview testing; live production activation remains item 11.
 
 Sequence: email automation → booking changes/cancellations → payment corrections/recovery → daily closeout/reports → remaining daily workflows → Wix migration preparation → premium facelift → our release checks → sister's trial → feedback fixes → production activation/final import → commercial SaaS onboarding/billing.
 

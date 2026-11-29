@@ -1,0 +1,29 @@
+"use client";
+import {useEffect,useState,type FormEvent} from "react";
+import SigningDialog from "@/components/forms/SigningDialog";
+import {useStaffIdentity} from "@/components/StaffIdentity";
+type Closure={id:string;title:string;reason:string;startTime:string;endTime:string;allDay:boolean;staffName:string};
+const field="mt-1 block w-full rounded-lg border p-3",button="rounded-lg border bg-white px-4 py-3 font-semibold disabled:opacity-40";
+export default function BookingClosures({day,onClose,onChanged}:{day:string;onClose:()=>void;onChanged:()=>void}){
+ const manager=useStaffIdentity()?.staff.permissions.includes("settings.write"),[items,setItems]=useState<Closure[]>([]),[timezone,setTimezone]=useState(""),[allDay,setAllDay]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loaded,setLoaded]=useState(false),[more,setMore]=useState(false),[removing,setRemoving]=useState<string|null>(null),[revision,setRevision]=useState(0),[requestId,setRequestId]=useState(()=>crypto.randomUUID());
+ useEffect(()=>{const c=new AbortController();fetch(`/api/booking-closures?date=${encodeURIComponent(day)}`,{cache:"no-store",signal:c.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to load closures.");setItems(d.items);setTimezone(d.timezone);setMore(d.hasMore);setLoaded(true);}).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[day,revision]);
+ async function save(body:object){setBusy(true);setError("");try{const r=await fetch("/api/booking-closures",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.error||"Unable to save closure.");setRevision(n=>n+1);onChanged();return true;}catch(e){setError(e instanceof Error?e.message:"Unable to save closure.");return false;}finally{setBusy(false);}}
+ async function create(e:FormEvent<HTMLFormElement>){e.preventDefault();const form=e.currentTarget,data=Object.fromEntries(new FormData(form));if(await save({...data,action:"create",allDay,requestId})){form.reset();setAllDay(true);setRequestId(crypto.randomUUID());}}
+ const date=(value:string)=>new Date(value).toLocaleString("en-US",{timeZone:timezone||"America/New_York",dateStyle:"medium",timeStyle:"short"});
+ return <SigningDialog title="Party booking closures" busy={busy} onClose={onClose}><div className="space-y-6">
+  <p className="text-sm">Block full days or specific times for new party bookings. Setup and turnaround time are included. Move or cancel overlapping bookings first. These closures do not change open-play check-in hours.</p><p className="text-sm font-semibold">Times use {timezone||"the business timezone"}.</p>
+  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
+  {manager&&<form onSubmit={create} className="space-y-4 rounded-xl border p-4"><h3 className="font-semibold">Add a closure</h3>
+   <label className="block text-sm">Title<input name="title" required maxLength={120} disabled={busy} placeholder="Holiday, maintenance, private use…" className={field}/></label>
+   <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={allDay} disabled={busy} onChange={e=>setAllDay(e.target.checked)}/>Full day or range of full days</label>
+   <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">First date<input type="date" name="startDate" required defaultValue={day} disabled={busy} className={field}/></label><label className="text-sm">{allDay?"Last date (included)":"End date"}<input type="date" name="endDate" required defaultValue={day} disabled={busy} className={field}/></label>
+   {!allDay&&<><label className="text-sm">Starts<input type="time" name="startTime" required defaultValue="09:00" disabled={busy} className={field}/></label><label className="text-sm">Ends<input type="time" name="endTime" required defaultValue="17:00" disabled={busy} className={field}/></label></>}</div>
+   <label className="block text-sm">Staff notes (optional)<textarea name="reason" maxLength={1000} disabled={busy} className={field}/><span className="mt-1 block text-xs text-gray-600">Recorded for staff; parents only see that the time is unavailable.</span></label><button disabled={busy||!loaded} className={button}>{busy?"Saving…":"Block this time"}</button>
+  </form>}
+  <section className="space-y-3"><h3 className="font-semibold">Closures from the selected date · next 12 months</h3>{!loaded&&<p role="status">Loading closures…</p>}{loaded&&!items.length&&<p className="text-sm">No closures in this range.</p>}
+  {items.map(item=><article key={item.id} className="space-y-2 rounded-xl border bg-gray-50 p-4"><h4 className="font-semibold">{item.title}</h4><p className="text-sm">{date(item.startTime)} – {date(item.endTime)}{item.allDay?" · Full-day range; end is the next midnight":""}</p>{item.reason&&<p className="whitespace-pre-wrap text-sm">{item.reason}</p>}<p className="text-xs text-gray-600">Added by {item.staffName}</p>
+   {manager&&<button disabled={busy} type="button" onClick={()=>setRemoving(removing===item.id?null:item.id)} className="text-sm underline">Reopen this time</button>}
+   {removing===item.id&&<form className="space-y-3" onSubmit={async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));if(await save({action:"remove",id:item.id,reason:values.reason}))setRemoving(null);}}><label className="block text-sm">Reopening notes (optional)<textarea name="reason" maxLength={1000} disabled={busy} className={field}/></label><p className="text-xs">The closure and staff history stay on record.</p><button disabled={busy} className={button}>Confirm reopening</button></form>}
+  </article>)}{more&&<p className="text-sm">Showing the first 100 closures. Choose a later calendar date to view later entries.</p>}</section>
+ </div></SigningDialog>;
+}

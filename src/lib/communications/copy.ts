@@ -1,4 +1,4 @@
-export const emailKinds = ["HOLD", "CONFIRMATION", "REMINDER"] as const;
+export const emailKinds = ["HOLD", "CONFIRMATION", "REMINDER", "RESCHEDULED", "CANCELLATION"] as const;
 export type EmailKind = typeof emailKinds[number];
 export type EmailCopy = {subject: string; introduction: string; closing: string};
 export type EmailTemplates = Record<EmailKind, EmailCopy>;
@@ -9,6 +9,8 @@ export function defaultEmailCopy(kind: EmailKind): EmailCopy {
     case "HOLD": return {subject:"party reservation on hold",introduction:"Complete your rental agreement and required deposit in the parent portal to secure your celebration.",closing};
     case "CONFIRMATION": return {subject:"party booking confirmed",introduction:"We’re looking forward to celebrating with you! Your booking details and everything you need to get ready are below.",closing};
     case "REMINDER": return {subject:"your party is coming up",introduction:"Your celebration is getting close. Review your booking, current balance and guest attendance in your parent portal, and share your invitation with any guests who still need to RSVP.",closing};
+    case "RESCHEDULED": return {subject:"your party booking time has changed",introduction:"The venue updated your party date or time. Review the new details below and contact the venue if you have questions. Please reconfirm attendance with your guests; your existing invitation opens the latest details.",closing:"Your saved booking price and recorded payments stay with this booking. Original signed documents remain on file."};
+    case "CANCELLATION": return {subject:"your party booking has been cancelled",introduction:"Your booking has been cancelled and its reserved time has been released. Contact the venue about any payment review under your signed agreement.",closing:"This notice does not confirm a refund or credit. Your booking and payment history remain available in your parent portal."};
   }
 }
 function field(value: unknown, key: keyof EmailCopy) {

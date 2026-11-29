@@ -10,6 +10,7 @@ async function handlePOST() {
       const expired = await tx.party.findMany({ where: { tenantId, status: "PENDING", confirmationExpiresAt: { lte: new Date() } }, select: { id: true } });
       for (const party of expired) {
         await tx.party.update({ where: { id: party.id, tenantId }, data: { status: "CANCELLED" } });
+        await tx.bookingMessage.updateMany({where:{tenantId,partyId:party.id,status:{in:["DRAFT","QUEUED"]},attemptedAt:null},data:{status:"CANCELLED",failureCode:"BOOKING_CHANGED",automationKey:null}});
         await tx.eventTimelineItem.create({ data: { tenantId, partyId: party.id, title: "Pending Hold Expired", body: "The hold expired. Booking, guest records and payment history were preserved. Review any recorded payments for a refund or credit.", icon: "×", metadata: { source: "hold-expiration" } } });
       }
       return expired.map(p => p.id);

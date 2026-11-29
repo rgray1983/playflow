@@ -1,3 +1,7 @@
+import {assertBookingReady} from "@/lib/booking/confirmation";
+import {assertNoPendingPayment} from "@/lib/payments/pending";
+import {preparePartyMessages} from "@/lib/communications/service";
+import {FormError} from "@/lib/waivers/signing";
 import { lockReservation, assertReservation } from "@/lib/booking/service";
 import { BookingError } from "@/lib/booking/rules";
 import { withStaff, getStaffContext } from "@/lib/auth/staff";
@@ -18,13 +22,14 @@ async function handlePOST(_request: Request, { params }: Params) {
     if (!party) return NextResponse.json({ error: "Party or event was not found." }, { status: 404 });
     if (party.status !== "CANCELLED") return NextResponse.json({ event: party });
 
-    const restoredStatus = party.confirmedAt ? "CONFIRMED" : "PENDING";
-    const restoredStep = party.confirmedAt ? (party.workflowStep || "CONFIRMED") : "PENDING";
 
     const updatedParty = await prisma.$transaction(async (tx) => {
       const current = await lockReservation(tx, party.tenantId, party.id);
       if (current.status !== "CANCELLED") return current;
+      await assertNoPendingPayment(tx,party.tenantId,[`party:${party.id}`]);
       await assertReservation(tx, current);
+      const restoredStatus=current.confirmedAt?"CONFIRMED":"PENDING",restoredStep=current.confirmedAt?"CONFIRMED":"AWAITING_DEPOSIT";
+      if(current.confirmedAt)await assertBookingReady(tx,current);
       const event = await tx.party.update({
         where: { id: eventId, tenantId: getStaffContext().tenantId },
         data: { status: restoredStatus, workflowStep: restoredStep },
@@ -39,12 +44,13 @@ async function handlePOST(_request: Request, { params }: Params) {
           metadata: { source: "party-control-center", action: "uncancel-party", restoredStatus, restoredStep },
         },
       });
+      await preparePartyMessages(tx,party.tenantId,party.id,{remindersOnly:true});
       return event;
     });
 
     return NextResponse.json({ event: updatedParty });
   } catch (error) {
-    if (error instanceof BookingError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof BookingError||error instanceof FormError) return NextResponse.json({ error: error.message }, { status: error.status });
     return jsonError(error, "Unable to restore party.");
   }
 }

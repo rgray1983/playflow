@@ -8,6 +8,7 @@ let timeline: Record<string, unknown>[];
 let settings = structuredClone(defaultCommerceSettings);
 let queue = Promise.resolve();
 const tx = {
+  bookingMessage:{updateMany:async()=>({count:0})},
   $queryRaw: async () => [],
   party: {
     findMany: async () => party.status === "PENDING" && party.confirmationExpiresAt instanceof Date && party.confirmationExpiresAt.getTime() <= Date.now() ? [{id: "party"}] : [],
