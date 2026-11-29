@@ -78,3 +78,15 @@ test('rescheduling explains an expired hold without blocking a confirmed party w
  party.status='CONFIRMED';party.workflowStep='CONFIRMED';assert.equal(rescheduleBlockedReason(party,now),null);
  party.status='CANCELLED';assert.match(rescheduleBlockedReason(party,now)!,/unstarted pending or confirmed/);
 });
+
+test('rescheduling and cancellation accept optional notes while retaining automatic audit and acknowledgment',async()=>{
+ const input=body();delete input.reason;await changeBooking(tx,staff,'party',input);
+ assert.equal(records[0].reason,'');assert.equal(records[0].staffId,staff.employeeId);assert.ok(records[0].fromSnapshot.startTime);assert.equal(notices.length,1);
+ const cancel=body({action:'cancel',reason:'   ',requestId:'cancel-without-notes-123456'});delete cancel.date;delete cancel.time;
+ await changeBooking(tx,staff,'party',cancel);assert.equal(records[1].reason,'');assert.equal(party.status,'CANCELLED');assert.equal(party.balanceDue,250);assert.equal(notices[1][3].change.kind,'CANCELLATION');
+ assert.ok(timeline.every(row=>!row.body.includes('. .')));
+});
+test('optional booking notes still reject invalid types and excessive length before any writes',async()=>{
+ for(const reason of [123,{},[], 'x'.repeat(1001)])await assert.rejects(changeBooking(tx,staff,'party',body({reason})),(e:any)=>e.status===400);
+ assert.equal(records.length,0);assert.equal(notices.length,0);assert.equal(party.bookingRevision,0);
+});

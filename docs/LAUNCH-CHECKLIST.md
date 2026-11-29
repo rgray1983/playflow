@@ -39,22 +39,20 @@ Contact correction found during acceptance: the old address was protected, but s
 
 Email acceptance completed November 27: the owner sent a real reply and received it in the business inbox. A fresh signed booking was left unpaid and its test hold deadline shortened. After that deadline, the parent portal showed Hold expired with no deposit checkout; the database retained an unconfirmed unpaid booking with one delivered hold and zero confirmation/reminder messages. No additional email reached the owner. Item 1 is complete for the current preview; production activation, permanent URLs and live-recipient launch controls remain item 11.
 
-## 2. Finish booking changes and cancellation rules — IN PROGRESS / PREVIEW ACCEPTANCE
+## 2. Finish booking changes and cancellation rules — COMPLETE FOR PREVIEW TESTING
 
-- [x] Implement manager-owned full-day/timed booking closures, timezone/DST handling, conflict rejection and retained reopening history.
-- [x] Implement rescheduling with fresh availability/setup/turnaround checks, stale-request protection, immutable before/after history, retained price/payments/documents and unchanged parent/guest links.
-- [x] Implement explicit cancellation review: release time, preserve history, label old balances historical and issue no automatic refund/credit; use the signed agreement and separate payment workflow for financial decisions.
-- [x] Implement editable reschedule/cancellation notices, revision/state guards, private-link separation and retirement of obsolete unattempted messages.
-- [x] Verify closeout guards: settle balances, check out guests and resolve pending payments/refunds before completion.
+- [x] Manager-owned full-day/timed closures with timezone/DST handling, overlap rejection and retained reopening history.
+- [x] Rescheduling with current availability/setup/turnaround checks, stale-request protection, automatic before/after audit and retained price/payments/documents/links.
+- [x] Cancellation review releases time, preserves history, labels old balances historical and never automatically refunds or credits money.
+- [x] Editable reschedule/cancellation notices, revision/state guards and retirement of obsolete unattempted messages.
+- [x] Automated closeout guards for balances, checked-in guests and pending payments/refunds.
+- [x] Owner confirmed closures, rescheduling and cancellation controls work in the preview.
+- [x] Owner confirmed receipt of both new email types. The reschedule email was found in Spam; provider delivery and actual receipt are confirmed.
+- [x] Written staff notes are optional for closure creation/reopening, rescheduling and cancellation. Automatic actor/time/change history and cancellation acknowledgment remain required.
 
-- [ ] Owner preview acceptance: create/reopen closures and verify parent/staff availability and overlap rejection.
-- [ ] Owner preview acceptance: reschedule a confirmed test party and check calendar, portal, invitation links, retained pricing/payments/documents and the new email.
-- [ ] Owner preview acceptance: cancel a test party and an unpaid parent hold; check their notices, historical balances and stopped reminders.
-- [ ] Owner preview acceptance: confirm closeout blocks unresolved balances/guests; provider refund/hardware acceptance remains item 3/11.
+Owner preview acceptance recorded November 28. Database evidence matched the confirmed-party reschedule, the retired old reminder, its replacement at the new time, and cancellation of the old unpaid hold. No manual live-money/refund/hardware or closeout acceptance is claimed here; those remain in items 3, 4 and 11. Inbox placement remains part of launch email review.
 
-Implementation validation: 500 automated tests, changed-source lint and production build pass. The additive booking-change migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md) for behavior and owner acceptance steps.
-
-Done when staff can change or cancel a party without double-booking, losing money/history, or emailing stale details.
+Validation: 504 automated tests, changed-source lint and production build pass. The additive migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md).
 
 ## 3. Finish payment corrections and recovery — QUEUED
 

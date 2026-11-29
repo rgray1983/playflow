@@ -47,3 +47,14 @@ test('confirmation or restoration cannot bypass a later closure',async()=>{
  closures=[{tenantId:'tenant',startTime:new Date('2030-01-12T16:00Z'),endTime:new Date('2030-01-12T20:00Z')}];
  await assert.rejects(assertReservation(tx,{id:'party',tenantId:'tenant',confirmedAt:new Date(),confirmationExpiresAt:null,startTime:new Date('2030-01-12T17:00Z'),endTime:new Date('2030-01-12T19:00Z'),setupStartsAt:new Date('2030-01-12T16:30Z')}),(e:any)=>e.status===409);
 });
+
+test('closure and reopening notes are optional while staff audit and title remain required',async()=>{
+ const input=body();delete input.reason;await changeClosure(tx,staff,input);
+ assert.equal(closures[0].reason,'');assert.equal(closures[0].staffId,staff.employeeId);assert.equal(closures[0].title,'Holiday');
+ await changeClosure(tx,staff,{action:'remove',id:closures[0].id});assert.ok(closures[0].removedAt);assert.equal(closures[0].removedBy,staff.name);assert.equal(closures[0].removalReason,'');
+ await assert.rejects(changeClosure(tx,staff,body({title:'',reason:'',requestId:'empty-title-123456'})),(e:any)=>e.status===400);
+});
+test('optional closure notes still reject invalid types and excessive length',async()=>{
+ for(const reason of [123,{},[], 'x'.repeat(1001)])await assert.rejects(changeClosure(tx,staff,body({reason})),(e:any)=>e.status===400);
+ assert.equal(closures.length,0);
+});

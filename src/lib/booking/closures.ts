@@ -16,13 +16,13 @@ export function closureInterval(body:Record<string,unknown>,timezone:string){
 }
 export async function changeClosure(tx:Prisma.TransactionClient,staff:Staff,body:Record<string,unknown>){
  if(!hasPermission(staff.accessRole,"settings.write"))throw new BookingError("A manager must change booking closures.",403);
- if(typeof body.reason!=="string"||!body.reason.trim()||body.reason.length>1000)throw new BookingError("Enter a reason up to 1,000 characters.");
+ const reason=body.reason??"";if(typeof reason!=="string"||reason.length>1000)throw new BookingError("Staff notes must be text up to 1,000 characters.");
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${staff.tenantId} FOR UPDATE`);
  if(body.action==="remove"){
   if(typeof body.id!=="string"||body.id.length>100)throw new BookingError("Choose a closure.");
   const closure=await tx.bookingClosure.findFirst({where:{id:body.id,tenantId:staff.tenantId}});
   if(!closure)throw new BookingError("Closure not found.",404);
-  if(!closure.removedAt)await tx.bookingClosure.update({where:{id:closure.id,tenantId:staff.tenantId},data:{removedAt:new Date(),removedBy:staff.name,removalReason:body.reason.trim()}});
+  if(!closure.removedAt)await tx.bookingClosure.update({where:{id:closure.id,tenantId:staff.tenantId},data:{removedAt:new Date(),removedBy:staff.name,removalReason:reason.trim()}});
   return {id:closure.id,saved:true};
  }
  if(body.action!=="create"||typeof body.title!=="string"||!body.title.trim()||body.title.length>120||typeof body.requestId!=="string"||!/^[-a-zA-Z0-9]{16,100}$/.test(body.requestId))throw new BookingError("Enter a closure title and refresh the form before saving.");
@@ -33,6 +33,6 @@ export async function changeClosure(tx:Prisma.TransactionClient,staff:Staff,body
  const buffer=scheduleFrom(tenant.bookingSettings).bufferMinutes*60000;
  const conflict=await tx.party.findFirst({where:{tenantId:staff.tenantId,status:{notIn:["CANCELLED","COMPLETED"]},OR:[{status:{not:"PENDING"}},{confirmationExpiresAt:null},{confirmationExpiresAt:{gt:new Date()}}],AND:[{OR:[{setupStartsAt:{lt:new Date(interval.endTime.getTime()+buffer)}},{setupStartsAt:null,startTime:{lt:new Date(interval.endTime.getTime()+buffer)}}]}],endTime:{gt:new Date(interval.startTime.getTime()-buffer)}},select:{id:true}});
  if(conflict)throw new BookingError("An existing booking, setup or turnaround overlaps this closure. Reschedule or cancel that booking first.",409);
- const closure=await tx.bookingClosure.create({data:{tenantId:staff.tenantId,title:body.title.trim(),reason:body.reason.trim(),...interval,staffId:staff.employeeId,staffName:staff.name,requestId:body.requestId,requestHash}});
+ const closure=await tx.bookingClosure.create({data:{tenantId:staff.tenantId,title:body.title.trim(),reason:reason.trim(),...interval,staffId:staff.employeeId,staffName:staff.name,requestId:body.requestId,requestHash}});
  return{id:closure.id,saved:true,replayed:false};
 }
