@@ -10,9 +10,31 @@ import {accessToken,config,publicConnection,squareMode,squareRequest,SquareError
 import {encrypt,decrypt} from "./crypto";
 import {assertNoPendingPayment,type PaymentExecution} from "../pending";
 export type CheckoutPayload={kind:"counter";familyId:string;bills:{id:string;dueCents:number}[];amountCents:number}|{kind:"party";partyId:string;purpose:"DEPOSIT"|"BALANCE";amountCents:number};
-export type SquarePayment={id:string;status:string;reference_id?:string;location_id?:string;amount_money?:{amount:number;currency:string};refunded_money?:{amount:number};receipt_url?:string;note?:string;source_type?:string};
+export type SquarePayment={id:string;status:string;reference_id?:string;location_id?:string;amount_money?:{amount:number;currency:string};refunded_money?:{amount:number};receipt_url?:string;note?:string;source_type?:string;created_at?:string;refund_ids?:string[];card_details?:{card_payment_timeline?:{captured_at?:string}}};
 const label=(mode:string)=>mode==="sandbox"?"Square SANDBOX — test payment":"Square card";
-export function verifyPayment(payment:SquarePayment,intent:Pick<ProviderCheckout,"id"|"amountCents"> & Partial<Pick<ProviderCheckout,"channel"|"readerState">>,locationId:string){
+export function verifiedPaymentTime(payment:SquarePayment,existing?:Date|null){
+ if(existing)return existing;
+ const stamp=payment.card_details?.card_payment_timeline?.captured_at??payment.created_at,d=stamp?new Date(stamp):new Date();
+ return Number.isFinite(d.getTime())&&d.getTime()<=Date.now()+300000?d:new Date();
+}
+// Enrich old verified receipts with their checkout reference without changing money or dates.
+export async function linkVerifiedCheckoutPayments(tx:Prisma.TransactionClient,c:ProviderCheckout){
+ if(c.status!=="PAID")return;
+ const p=c.payload as CheckoutPayload|null;if(!p)return;
+ if(p.kind==="party"){
+  await tx.eventPayment.updateMany({where:{tenantId:c.tenantId,partyId:p.partyId,requestId:c.requestId,purpose:p.purpose,amount:new Prisma.Decimal(c.amountCents/100),providerMode:c.mode,providerCheckoutId:null,reversalOfId:null,status:"PAID"},data:{providerCheckoutId:c.id}});return;
+ }
+ if(p.kind==="counter"){
+  let remaining=c.amountCents;
+  for(let index=0;index<p.bills.length&&remaining>0;index++){
+   const bill=p.bills[index],amountCents=Math.min(remaining,bill.dueCents),requestId=`checkout-${signingHash({requestId:c.requestId,index})}`;
+   await tx.counterPayment.updateMany({where:{tenantId:c.tenantId,saleId:bill.id,requestId,amountCents,providerMode:c.mode,providerCheckoutId:null,reversalOfId:null},data:{providerCheckoutId:c.id}});remaining-=amountCents;
+  }
+ }
+}
+export function verifyPayment(payment:SquarePayment,intent:Pick<ProviderCheckout,"id"|"amountCents"> & Partial<Pick<ProviderCheckout,"channel"|"readerState"|"providerPaymentId">>,locationId:string){
+ if(typeof payment.id!=="string"||!payment.id||intent.providerPaymentId&&intent.providerPaymentId!==payment.id)throw new PaymentError("Square payment identity does not match this checkout.",409);
+ if(payment.source_type!=="CARD")throw new PaymentError("Only the original Square card payment can settle this checkout.",409);
  if((intent.channel==="READER"?payment.note!==`PlayFlow checkout ${intent.id} ${intent.readerState}`||payment.source_type!=="CARD":payment.reference_id!==intent.id)||payment.location_id!==locationId||payment.amount_money?.currency!=="USD"||payment.amount_money.amount!==intent.amountCents||(payment.refunded_money?.amount??0)>0)throw new PaymentError("Square payment details do not match this checkout. A manager must review it.",409);
  return payment.status==="COMPLETED";
 }
@@ -50,41 +72,50 @@ export async function prepareCheckout(actor:VisitStaff,body:Record<string,unknow
   await assertNoPendingPayment(tx,actor.tenantId,keys);
   // The exact same domain rules run both before charging and before posting the ledger.
   await apply(tx,actor,payload,requestId,connection.mode,{validateOnly:true});
-  return tx.providerCheckout.create({data:{tenantId:actor.tenantId,connectionId:connection.id,mode:connection.mode,requestId,requestHash:fingerprint,amountCents:payload.amountCents,targetKeys:keys,payload:payload as unknown as Prisma.InputJsonValue,actor:actor as unknown as Prisma.InputJsonValue,channel:reader?"READER":"CARD",readerState:reader?randomBytes(32).toString("base64url"):null,sourceToken:reader?null:encrypt(sourceToken as string)}});
+  return tx.providerCheckout.create({data:{tenantId:actor.tenantId,connectionId:connection.id,mode:connection.mode,requestId,requestHash:fingerprint,amountCents:payload.amountCents,originalLocationId:connection.locationId,originalMerchantId:connection.merchantId,targetKeys:keys,payload:payload as unknown as Prisma.InputJsonValue,actor:actor as unknown as Prisma.InputJsonValue,channel:reader?"READER":"CARD",readerState:reader?randomBytes(32).toString("base64url"):null,sourceToken:reader?null:encrypt(sourceToken as string)}});
  },{timeout:20000});
 }
-export function publicCheckout(intent:ProviderCheckout){return{id:intent.id,status:intent.status,channel:intent.channel,mode:intent.mode,amountCents:intent.amountCents,receiptUrl:intent.receiptUrl,error:intent.status==="REVIEW"?"Square received a payment that needs manager review. Do not pay again.":intent.status==="FAILED"?"Square did not complete this payment. Start a new payment.":null};}
+export function publicCheckout(intent:ProviderCheckout){return{id:intent.id,status:intent.status,channel:intent.channel,mode:intent.mode,amountCents:intent.amountCents,receiptUrl:intent.receiptUrl,error:intent.status==="REVIEW"?(intent.paymentReceivedAt?"Square received a payment that needs manager review. Do not pay again.":"This checkout needs manager verification. Resolve its original status before collecting again."):intent.status==="FAILED"?"Square did not complete this payment. Start a new payment.":intent.status==="REFUNDED"?"Unallocated Square funds were returned. Review the bill or booking before collecting again.":null};}
 export async function settleCheckout(intentId:string,payment:SquarePayment){
  const intent=await prisma.providerCheckout.findUniqueOrThrow({where:{id:intentId}}),connection=await prisma.paymentConnection.findUniqueOrThrow({where:{id:intent.connectionId}});
- if(intent.status==="PAID")return intent;
+ if(["PAID","REFUNDED"].includes(intent.status))return intent;
+ const location=intent.originalLocationId??connection.locationId;
+ try{if(!location)throw new PaymentError("Original Square location is unavailable.",409);verifyPayment({...payment,refunded_money:{amount:0}},intent,location);}
+ catch{await prisma.providerCheckout.updateMany({where:{id:intent.id,status:{in:["PENDING","REVIEW"]}},data:{status:"REVIEW",failureCode:"IDENTITY_REVIEW"}});return prisma.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});}
+ if(["FAILED","CANCELED"].includes(payment.status)){
+  await prisma.providerCheckout.updateMany({where:{id:intent.id,status:{in:["PENDING","REVIEW"]},paymentReceivedAt:null},data:{status:"FAILED",providerPaymentId:payment.id,sourceToken:null,failureCode:payment.status}});
+  return prisma.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});
+ }
+ if(payment.status!=="COMPLETED"){
+  await prisma.providerCheckout.updateMany({where:{id:intent.id,status:"PENDING"},data:{providerPaymentId:payment.id}});return prisma.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});
+ }
+ const receivedAt=verifiedPaymentTime(payment,intent.paymentReceivedAt);
  try{
-  if(!connection.locationId||!verifyPayment(payment,intent,connection.locationId))return intent;
   return await prisma.$transaction(async tx=>{
    await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${intent.tenantId} FOR UPDATE`);
-   const current=await tx.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});if(current.status==="PAID")return current;
-   if(current.status==="FAILED")throw new PaymentError("Payment needs review.",409);
-   await apply(tx,intent.actor as VisitStaff,intent.payload as CheckoutPayload,intent.requestId,intent.mode,{providerCheckoutId:intent.id,sourceLabel:label(intent.mode),sourceMode:squareMode(intent.mode)});
-   return tx.providerCheckout.update({where:{id:intent.id},data:{status:"PAID",providerPaymentId:payment.id,receiptUrl:payment.receipt_url??null,sourceToken:null,failureCode:null}});
+   const current=await tx.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});if(["PAID","REFUNDED"].includes(current.status))return current;
+   if(current.status==="FAILED"||(payment.refunded_money?.amount??0)>0)throw new PaymentError("Verified payment needs manager review.",409);
+   await apply(tx,intent.actor as VisitStaff,intent.payload as CheckoutPayload,intent.requestId,intent.mode,{providerCheckoutId:intent.id,sourceLabel:label(intent.mode),sourceMode:squareMode(intent.mode),collectedAt:receivedAt});
+   return tx.providerCheckout.update({where:{id:intent.id},data:{status:"PAID",providerPaymentId:payment.id,paymentReceivedAt:receivedAt,receiptUrl:payment.receipt_url??null,sourceToken:null,failureCode:null}});
   },{timeout:20000});
  }catch(e){
   if(!(e instanceof PaymentError||e instanceof FormError))throw e;
-  // Preserve proof of funds even if a hold expired or business rules changed while paying.
-  const updated=await prisma.providerCheckout.updateMany({where:{id:intent.id,status:{not:"PAID"}},data:{status:"REVIEW",providerPaymentId:payment.id,receiptUrl:payment.receipt_url??null,sourceToken:null,failureCode:"LEDGER_REVIEW"}});
-  void updated;return prisma.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});
+  await prisma.providerCheckout.updateMany({where:{id:intent.id,status:{in:["PENDING","REVIEW"]}},data:{status:"REVIEW",providerPaymentId:payment.id,paymentReceivedAt:receivedAt,receiptUrl:payment.receipt_url??null,sourceToken:null,failureCode:"LEDGER_REVIEW"}});
+  return prisma.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});
  }
 }
 export async function processCheckout(id:string){
  const intent=await prisma.providerCheckout.findUniqueOrThrow({where:{id}});if(intent.status!=="PENDING")return intent;
  if(intent.channel==="READER"&&!intent.providerPaymentId)return intent;
- const connection=await prisma.paymentConnection.findUniqueOrThrow({where:{id:intent.connectionId}}),mode=squareMode(intent.mode),token=await accessToken(connection);
+ const connection=await prisma.paymentConnection.findUniqueOrThrow({where:{id:intent.connectionId}}),mode=squareMode(intent.mode);
+ if(intent.originalMerchantId&&intent.originalMerchantId!==connection.merchantId)throw new PaymentError("Reconnect the original Square seller before retrying this checkout.",409);
+ const token=await accessToken(connection);
  try{
   const result= intent.providerPaymentId?await squareRequest<{payment:SquarePayment}>(mode,`/v2/payments/${encodeURIComponent(intent.providerPaymentId)}`,token):await squareRequest<{payment:SquarePayment}>(mode,"/v2/payments",token,{idempotency_key:intent.id,source_id:decrypt(intent.sourceToken!),amount_money:{amount:intent.amountCents,currency:"USD"},location_id:connection.locationId,reference_id:intent.id,autocomplete:true,accept_partial_authorization:false,note:`PlayFlow ${label(mode)}`});
   const p=result.payment;
-  if(p.status==="FAILED"||p.status==="CANCELED")return prisma.providerCheckout.update({where:{id:intent.id},data:{status:"FAILED",providerPaymentId:p.id,sourceToken:null,failureCode:p.status}});
-  await prisma.providerCheckout.updateMany({where:{id:intent.id,status:"PENDING"},data:{providerPaymentId:p.id}});
   return settleCheckout(intent.id,p);
  }catch(e){
-  if(e instanceof SquareError&&["CARD_DECLINED","CVV_FAILURE","ADDRESS_VERIFICATION_FAILURE","VERIFY_CVV_FAILURE","VERIFY_AVS_FAILURE","CARD_EXPIRED","INVALID_CARD","GENERIC_DECLINE","INSUFFICIENT_FUNDS"].includes(e.code))return prisma.providerCheckout.update({where:{id:intent.id},data:{status:"FAILED",sourceToken:null,failureCode:e.code}});
+  if(e instanceof SquareError&&["CARD_DECLINED","CVV_FAILURE","ADDRESS_VERIFICATION_FAILURE","VERIFY_CVV_FAILURE","VERIFY_AVS_FAILURE","CARD_EXPIRED","INVALID_CARD","GENERIC_DECLINE","INSUFFICIENT_FUNDS"].includes(e.code)){await prisma.providerCheckout.updateMany({where:{id:intent.id,status:"PENDING",paymentReceivedAt:null},data:{status:"FAILED",sourceToken:null,failureCode:e.code}});return prisma.providerCheckout.findUniqueOrThrow({where:{id:intent.id}});}
   // Timeouts are ambiguous. Keep the same idempotency key and encrypted token for a safe retry.
   throw e;
  }

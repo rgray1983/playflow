@@ -1,0 +1,17 @@
+ALTER TABLE "Membership" ADD COLUMN "paymentSuspended" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "CounterPayment" ADD COLUMN "reversalOfId" TEXT, ADD COLUMN "correctionSnapshot" JSONB, ADD COLUMN "providerCheckoutId" TEXT;
+ALTER TABLE "EventPayment" ADD COLUMN "reversalOfId" TEXT, ADD COLUMN "correctionSnapshot" JSONB, ADD COLUMN "providerCheckoutId" TEXT, ADD COLUMN "balanceAppliedCents" INTEGER;
+ALTER TABLE "ProviderCheckout" ADD COLUMN "paymentReceivedAt" TIMESTAMP(3), ADD COLUMN "originalLocationId" TEXT, ADD COLUMN "originalMerchantId" TEXT;
+ALTER TABLE "PaymentRefund" ADD COLUMN "protocolVersion" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "source" TEXT NOT NULL DEFAULT 'PLAYFLOW', ADD COLUMN "failureCode" TEXT, ADD COLUMN "attemptedAt" TIMESTAMP(3), ADD COLUMN "attemptCount" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "lastCheckedAt" TIMESTAMP(3);
+CREATE UNIQUE INDEX "CounterPayment_reversalOfId_key" ON "CounterPayment"("reversalOfId");
+CREATE UNIQUE INDEX "EventPayment_reversalOfId_key" ON "EventPayment"("reversalOfId");
+ALTER TABLE "CounterPayment" ADD CONSTRAINT "CounterPayment_reversalOfId_fkey" FOREIGN KEY ("reversalOfId") REFERENCES "CounterPayment"(id) ON DELETE RESTRICT ON UPDATE NO ACTION, ADD CONSTRAINT "CounterPayment_providerCheckoutId_fkey" FOREIGN KEY ("providerCheckoutId") REFERENCES "ProviderCheckout"(id) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "EventPayment" ADD CONSTRAINT "EventPayment_reversalOfId_fkey" FOREIGN KEY ("reversalOfId") REFERENCES "EventPayment"(id) ON DELETE RESTRICT ON UPDATE NO ACTION, ADD CONSTRAINT "EventPayment_providerCheckoutId_fkey" FOREIGN KEY ("providerCheckoutId") REFERENCES "ProviderCheckout"(id) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "CounterPayment" DROP CONSTRAINT "CounterPayment_valid_amount", ADD CONSTRAINT "CounterPayment_valid_amount" CHECK ("method" IN ('cash','card','other') AND (("reversalOfId" IS NULL AND "amountCents">0 AND "amountCents"<=100000000) OR ("reversalOfId" IS NOT NULL AND "amountCents"<0 AND "amountCents">=-100000000 AND "providerMode" IS NULL AND "providerCheckoutId" IS NULL)));
+ALTER TABLE "ProviderCheckout" DROP CONSTRAINT "ProviderCheckout_status_check", ADD CONSTRAINT "ProviderCheckout_status_check" CHECK (status IN ('PENDING','PAID','FAILED','REVIEW','REFUNDED'));
+CREATE TABLE "PaymentRecoveryEvent" ("id" TEXT PRIMARY KEY, "tenantId" TEXT NOT NULL REFERENCES "Tenant"(id) ON DELETE RESTRICT ON UPDATE CASCADE, "checkoutId" TEXT NOT NULL REFERENCES "ProviderCheckout"(id) ON DELETE RESTRICT ON UPDATE CASCADE, "staffId" TEXT NOT NULL, "staffName" TEXT NOT NULL, "action" TEXT NOT NULL, "beforeStatus" TEXT NOT NULL, "afterStatus" TEXT NOT NULL, "note" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX "PaymentRecoveryEvent_tenantId_checkoutId_createdAt_idx" ON "PaymentRecoveryEvent"("tenantId","checkoutId","createdAt");
+CREATE INDEX "CounterPayment_providerCheckoutId_idx" ON "CounterPayment"("providerCheckoutId");
+CREATE INDEX "EventPayment_providerCheckoutId_idx" ON "EventPayment"("providerCheckoutId");
+CREATE INDEX "ProviderCheckout_tenantId_mode_paymentReceivedAt_idx" ON "ProviderCheckout"("tenantId","mode","paymentReceivedAt");
+CREATE INDEX "PaymentRefund_tenantId_checkoutId_status_idx" ON "PaymentRefund"("tenantId","checkoutId","status");

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import SigningDialog from "@/components/forms/SigningDialog";
+import PaymentHistoryDialog from "@/components/payments/PaymentHistoryDialog";
 import BookingChangeDialog from "@/components/booking/BookingChangeDialog";
 import {useStaffIdentity} from "@/components/StaffIdentity";
 import PartyCheckout from "@/components/counter/PartyCheckout";
@@ -129,6 +130,8 @@ export default function PartyManagerPage() {
   const lastWorkflow=useRef("");
   const canManageBooking=useStaffIdentity()?.staff.permissions.includes("parties.write");
   const [changeMode,setChangeMode]=useState<"cancel"|"reschedule"|null>(null);
+  const [paymentHistory,setPaymentHistory]=useState(false);
+  const canReadPayments=useStaffIdentity()?.staff.permissions.includes("payments.write");
   const [checkoutOpen,setCheckoutOpen]=useState(false);
 
   const [guardrail, setGuardrail] = useState<Guardrail>(null);
@@ -251,6 +254,7 @@ export default function PartyManagerPage() {
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {canManageBooking&&!holdExpired&&["PENDING","CONFIRMED"].includes(party.rawStatus)&&<button onClick={()=>setChangeMode("reschedule")} className="rounded-lg border bg-white px-4 py-3 text-sm font-semibold">Reschedule</button>}
+              {canReadPayments&&<button onClick={()=>setPaymentHistory(true)} className="rounded-lg border bg-white px-4 py-3 text-sm font-semibold">Payment history</button>}
               {party.inviteUrl && <button onClick={openInviteLink} className="rounded-[10px] border border-[#B7D4FF] bg-[#EEF5FF] px-4 py-3 text-sm font-semibold text-[#0B55C6]">RSVP Link</button>}
               <button disabled={!canManageBooking||["CANCELLED","COMPLETED","IN_PROGRESS","CLEANING_UP"].includes(party.rawStatus)} onClick={() => setChangeMode("cancel")} className="rounded-[10px] border border-[#FCA5A5] bg-white px-4 py-3 text-sm font-semibold text-[#9F1239] disabled:opacity-40">Cancel Party</button>
             </div>
@@ -324,6 +328,7 @@ export default function PartyManagerPage() {
         </section>
 
 
+      {paymentHistory&&<PaymentHistoryDialog partyId={party.id} onClose={()=>setPaymentHistory(false)} onChanged={()=>{void loadParty({silent:true});}}/>}
       {changeMode&&<BookingChangeDialog partyId={party.id} mode={changeMode} onClose={()=>setChangeMode(null)} onSaved={()=>{loadParty({silent:true});}}/>}
       {checkoutOpen&&<PartyCheckout eventId={party.id} onClose={()=>setCheckoutOpen(false)} onChanged={()=>{loadParty({silent:true});}}/>}
       {guardrail&&<SigningDialog title={guardrail.type==="complete"?`Complete ${party.title}?`:guardrail.step?.confirmationTitle??"Advance party"} busy={Boolean(activePartyAction)} onClose={()=>setGuardrail(null)}><div className="space-y-5"><p className="text-sm">{guardrail.type==="complete"?"Close the party after balances are settled and guests checked out. Booking, guest, payment and timeline history stays preserved.":guardrail.step?.confirmationBody}</p><p className="text-sm font-semibold">{party.date} · {party.time}</p>{actionError&&<p role="alert" className="text-red-800">{actionError}</p>}<div className="flex flex-wrap gap-3"><button disabled={Boolean(activePartyAction)} onClick={()=>setGuardrail(null)} className="rounded-lg border px-4 py-3">Not yet</button><button disabled={Boolean(activePartyAction)} onClick={()=>runPartyWorkflowAction(guardrail.type)} className="rounded-lg bg-[#1E293B] px-4 py-3 text-white">{activePartyAction?"Working…":guardrail.type==="complete"?"Complete party":guardrail.step?.nextActionLabel}</button></div></div></SigningDialog>}
