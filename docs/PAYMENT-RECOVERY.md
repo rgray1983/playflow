@@ -1,6 +1,6 @@
 # Payment corrections and recovery
 
-Launch item 3 is implemented for preview acceptance. Connected-account refunds, device interaction and owner receipt/ledger acceptance are still pending; automated provider fixtures are not evidence that Square returned money.
+Launch item 3 is implemented for preview acceptance. The owner confirmed the first connected-Sandbox refund works. Remaining partial/full, receipt/report, correction and device acceptance are still pending; automated provider fixtures are not evidence that Square returned money.
 
 ## Owner decisions
 
@@ -11,9 +11,13 @@ Financial refunds use Commerce refund rules, including enabled/full/partial and 
 ## Where to work
 
 - **Reports → Sales & payments:** choose the collection date and Live/manual or Sandbox. Review Square receipts/refunds, correct a manual payment entry, or use Payment recovery. Recovery cases span dates in the selected environment.
-- **Party manager → Payment history:** payments, corrections, original Square checkout receipts/refunds and scoped recovery controls.
-- **Family sales/payments → Payment history & corrections:** the same review dialogs for family counter bills. Counter history is limited to 100 entries, 100 checkouts and the first 1,000 family bills; Reports can be used by date for older records.
+- **Party manager → Payments & refunds:** the existing Payments tab now contains the shared payment cards directly. Each Square payment has a Refund / Check refund / Refund details button, its returned amount and a receipt link. Header and balance-area actions open the same tab; there is no separate history popup to discover.
+- **Family details header / Family sales → Payments & refunds:** the same payment cards and review dialogs for family counter bills. Staff Square history also has a direct refund action instead of sending the user to Reports. Counter history is limited to 100 entries, 100 checkouts and the first 1,000 family bills; Reports can be used by date for older records.
 - Counter printable receipts and parent party-payment history include saved refund status/amount and distinguish entry corrections from money returned. A grouped Square checkout can cover several family bills; its refund is labelled as a whole-checkout amount, not attributed in full to each bill.
+
+## Discoverability refinement after owner testing
+
+On November 29 the owner confirmed the initial Sandbox refund works, but needed instructions to find it. Refunds and manual corrections are now available beside payments in the Party's existing Payments & refunds tab, from the Family header and from Family sales. Square cards lead with amount/date, Sandbox/Live label, refunded/in-progress amount and a direct Refund action. The refund dialog has a full-remaining amount shortcut, an amount-specific confirmation button, plain-language status, and separate optional provider-history tools. Unfinished-payment recovery remains available under a clearly labelled disclosure. Financial services, permissions and schema are unchanged in this refinement. The interface update still needs owner acceptance; no browser/device visual acceptance is claimed by automated checks.
 
 ## Square refunds
 
@@ -53,7 +57,7 @@ Migration `202611290001_payment_recovery` is applied once to the original develo
 
 ## Owner acceptance before marking item 3 complete
 
-1. On a development-only party with an existing Square Sandbox payment, open Payment history → Review refunds. Return a small part (for example $1), verify its status against Square, then return the remaining amount. Check original paid/deposit values and booking balance stayed intact, and Reports/receipts show the refunds once.
+1. On a development-only party with an existing Square Sandbox payment, open Payments & refunds → Refund on that payment. Return a small part (for example $1), verify its status against Square, then return the remaining amount. Check original paid/deposit values and booking balance stayed intact, and Reports/receipts show the refunds once.
 2. Reload during a pending/uncertain refund and use Check / retry original refund. Confirm no second request is created. Resolve the same request rather than changing its amount or starting another.
 3. Record a test cash payment on a test counter bill, reverse it as a manager, then record the correct entry. Check the original, linked negative correction and new payment remain visible, with the correct due amount. Front desk cannot reverse/refund.
 4. Repeat on a development membership. Check access pauses while its corrected bill is unpaid, and repayment preserves its original dates/used visits.

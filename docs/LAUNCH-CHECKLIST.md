@@ -61,7 +61,8 @@ Validation: 504 automated tests, changed-source lint and production build pass. 
 - [x] Implement audited rechecking of pending/review payments, lost online reader-reference verification and full return of unallocated received funds.
 - [x] Expose explicit effects on booking balances, counter receipts, reports and membership access/term history.
 - [x] Safeguard old uncertain refunds; import verified Square refund history without duplicate allocation or another money movement.
-- [ ] Owner connected-Sandbox partial/full refund and receipt/report acceptance.
+- [x] Owner confirmed the first connected-Sandbox refund works; surfaced direct actions in the Party Payments & refunds tab and Family records after discoverability feedback.
+- [ ] Owner acceptance of the refined interface, remaining/full refund and receipt/report reconciliation.
 - [ ] Owner manual correction, repayment and membership suspension/term-preservation acceptance.
 - [ ] Owner unresolved-payment review/permission acceptance. Physical reader, offline/cancellation and Live checks stay in items 8/11.
 
