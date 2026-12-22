@@ -78,7 +78,7 @@ Done when a cashier's mistake, a cancellation or a lost provider response has a 
 - [x] Implement one shared calculation for collections, refunds and outstanding balances.
 - [x] Implement attendance/membership reports and exports with clear limits.
 - [x] Reconcile mixed admissions, snacks, memberships and party payments with synthetic data, without counting deposits twice.
-- [ ] Apply the additive migration to the original development database (needs owner approval).
+- [x] Apply the additive migration to the original development database (owner approved; applied once on December 22, 2026, with existing payment, sale, party and membership records verified unchanged).
 - [ ] Owner acceptance on the configured testing preview, including a closeout on the front-desk iPad.
 
 See [DAILY-CLOSEOUT.md](DAILY-CLOSEOUT.md).

@@ -41,7 +41,7 @@ CSV, up to 366 days and 10,000 rows. Larger requests are refused, not shortened.
 
 ## Database
 
-`202612220001_daily_closeout` adds `DailyCloseout`, `DailyCloseoutEvent`, `CashMovement` and `CashRefund`, plus the triggers. It changes no existing table or row. Apply it once, before deploying this code, because Reports, the dashboard, receipts and payment history read `CashRefund`.
+`202612220001_daily_closeout` adds `DailyCloseout`, `DailyCloseoutEvent`, `CashMovement` and `CashRefund`, plus the triggers. It changes no existing table or row. It was applied to the original development database on December 22, 2026; do not replay it there. Any other database needs it before deploying this code, because Reports, the dashboard, receipts and payment history read `CashRefund`.
 
 ## Tests
 
