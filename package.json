@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:host-access": "node --import tsx --experimental-test-module-mocks --test tests/private-host-access.test.mts",
-    "test": "node --import tsx --experimental-test-module-mocks --test tests/*.test.mts"
+    "test": "node --import tsx --experimental-test-module-mocks --test tests/*.test.mts",
+    "test:database": "node --import tsx --test tests/database/*.test.mts"
   },
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",

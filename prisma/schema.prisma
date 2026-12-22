@@ -100,6 +100,10 @@ enum EventPaymentMethod {
 }
 
 model Tenant {
+  dailyCloseouts DailyCloseout[]
+  dailyCloseoutEvents DailyCloseoutEvent[]
+  cashMovements CashMovement[]
+  cashRefunds CashRefund[]
   paymentRecoveries PaymentRecoveryEvent[]
   bookingClosures BookingClosure[]
   bookingChanges BookingChange[]
@@ -670,6 +674,7 @@ model PartyAddOnItem {
 }
 
 model EventPayment {
+  cashRefunds CashRefund[]
   reversalOfId String? @unique
   reversalOf EventPayment? @relation("EventPaymentReversal",fields:[reversalOfId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   reversal EventPayment? @relation("EventPaymentReversal")
@@ -819,6 +824,7 @@ model CounterSale {
   @@index([tenantId, familyId, createdAt])
 }
 model CounterPayment {
+  cashRefunds CashRefund[]
   reversalOfId String? @unique
   reversalOf CounterPayment? @relation("CounterPaymentReversal",fields:[reversalOfId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   reversal CounterPayment? @relation("CounterPaymentReversal")
@@ -1127,4 +1133,96 @@ model PaymentRecoveryEvent {
  note String?
  createdAt DateTime @default(now())
  @@index([tenantId,checkoutId,createdAt])
+}
+
+// One immutable revision of a closed business day. A database trigger refuses updates and deletions.
+model DailyCloseout {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ businessDay String
+ revision Int
+ timezone String
+ rangeStart DateTime
+ rangeEnd DateTime
+ openingCents Int
+ expectedCents Int
+ countedCents Int
+ removedCents Int @default(0)
+ note String?
+ snapshot Json
+ fingerprint String
+ staffId String
+ staffName String
+ requestId String
+ requestHash String
+ createdAt DateTime @default(now())
+ events DailyCloseoutEvent[]
+ @@unique([tenantId,businessDay,revision])
+ @@unique([tenantId,requestId])
+}
+
+// Append-only history of closing and reopening each day.
+model DailyCloseoutEvent {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ closeoutId String
+ closeout DailyCloseout @relation(fields:[closeoutId],references:[id],onDelete:Restrict)
+ businessDay String
+ action String
+ reason String?
+ staffId String
+ staffName String
+ requestId String
+ requestHash String
+ createdAt DateTime @default(now())
+ @@unique([tenantId,requestId])
+ @@index([tenantId,businessDay,createdAt])
+}
+
+// Drawer activity that is not a sale or a refund.
+model CashMovement {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ businessDay String
+ kind String
+ amountCents Int
+ reason String
+ staffId String
+ staffName String
+ requestId String
+ requestHash String
+ createdAt DateTime @default(now())
+ voidedAt DateTime?
+ voidedBy String?
+ voidReason String?
+ @@unique([tenantId,requestId])
+ @@index([tenantId,businessDay])
+}
+
+// Cash handed back for one original cash payment. The bill stays settled.
+model CashRefund {
+ id String @id @default(cuid())
+ tenantId String
+ tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Restrict)
+ counterPaymentId String?
+ counterPayment CounterPayment? @relation(fields:[counterPaymentId],references:[id],onDelete:Restrict)
+ eventPaymentId String?
+ eventPayment EventPayment? @relation(fields:[eventPaymentId],references:[id],onDelete:Restrict)
+ amountCents Int
+ reason String
+ staffId String
+ staffName String
+ requestId String
+ requestHash String
+ refundedAt DateTime @default(now())
+ voidedAt DateTime?
+ voidedBy String?
+ voidReason String?
+ @@unique([tenantId,requestId])
+ @@index([tenantId,refundedAt])
+ @@index([counterPaymentId])
+ @@index([eventPaymentId])
 }

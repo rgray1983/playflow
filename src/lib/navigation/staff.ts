@@ -6,7 +6,7 @@ export const staffNavigation = [
   {label: "Bookings", href: "/bookings", icon: "✎"},
   {label: "Party & Events", href: "/parties", icon: "★"},
   {label: "POS", href: "/pos", icon: "$"},
-  {label: "Reports", href: "/reports", icon: "▥"},
+  {label: "Reports", href: "/reports", icon: "▥", permission: "payments.write"},
   {label: "Company Settings", href: "/company-settings", icon: "⚙"},
 ] as const;
 

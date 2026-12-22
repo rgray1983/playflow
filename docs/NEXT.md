@@ -14,9 +14,9 @@ learn from real-world use.
 
 The owner-approved execution order is now maintained in [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md). That checklist supersedes older sequencing and stale integration status below.
 
-Current item: **3 — Payment corrections and recovery, implemented for preview acceptance.** Item 2 is merged. Shared manager refund/correction/recovery controls are available from Reports, the Party Payments & refunds tab, Family details and Family sales. The owner confirmed the first Sandbox refund works; direct payment actions address the discoverability feedback. Refunds keep bills settled; linked manual reversals restore due amounts and preserve original records. Membership corrections pause new use without restarting its term. Unknown provider responses reuse their original request; verified unallocated money remains visible until posted or returned. The original-database migration is applied. Validation: 553 tests, changed-source lint and production build pass; actual owner Sandbox receipts/ledger acceptance remains pending in the configured test-branch preview. See PAYMENT-RECOVERY.md.
+Current item: **4 — Daily closeout and useful reports, in draft PR review.** Item 3 was merged on December 22, 2026. Reports now has Daily sales, Closeout, Attendance and Memberships. Managers count cash, review any difference and close the day; cash refunds stay linked to their original payment. The migration is applied to the original development database; owner preview acceptance is next. See DAILY-CLOSEOUT.md. Separate maintenance work is listed in MAINTENANCE-BACKLOG.md.
 
-After item 3 acceptance and merging: **4 — Daily closeout and useful reports.** Preserve the approved POS keypad/payment layout. Item 1 and 2 are accepted for preview testing; production activation remains item 11.
+After item 4 acceptance and merging: **5 — Everyday staff and parent workflows.** Preserve the approved POS keypad/payment layout. Items 1 and 2 are accepted for preview testing; production activation remains item 11.
 
 Sequence: email automation → booking changes/cancellations → payment corrections/recovery → daily closeout/reports → remaining daily workflows → Wix migration preparation → premium facelift → our release checks → sister's trial → feedback fixes → production activation/final import → commercial SaaS onboarding/billing.
 

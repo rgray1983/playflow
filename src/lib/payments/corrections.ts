@@ -3,17 +3,18 @@ import {hasPermission} from "@/lib/auth/permissions";
 import {PaymentError} from "./rules";
 import {assertNoPendingPayment} from "./pending";
 import {signingHash} from "@/lib/waivers/signing";
+const refundedMessage="Cash was already returned for this payment, so it cannot also be reversed as a mistake. Void the cash refund first if no money was returned.";
 type Actor={tenantId:string;employeeId:string;name:string;accessRole:string};
 export async function manualPaymentReview(tx:Prisma.TransactionClient,tenantId:string,kind:string,paymentId:string){
  if(kind==="counter"){
-  const p=await tx.counterPayment.findFirst({where:{id:paymentId,tenantId},include:{reversal:{select:{id:true}},sale:{include:{payments:{select:{amountCents:true}},family:{select:{name:true}},membership:{select:{name:true,status:true}}}}}});
+  const p=await tx.counterPayment.findFirst({where:{id:paymentId,tenantId},include:{cashRefunds:{where:{voidedAt:null},select:{id:true}},reversal:{select:{id:true}},sale:{include:{payments:{select:{amountCents:true}},family:{select:{name:true}},membership:{select:{name:true,status:true}}}}}});
   if(!p||p.sale.tenantId!==tenantId)throw new PaymentError("Payment not found.",404);
-  return {kind,paymentId:p.id,label:p.sale.family.name,amountCents:p.amountCents,dueCents:p.sale.totalCents-p.sale.payments.reduce((s,e)=>s+e.amountCents,0),method:p.methodLabel,blockedReason:p.providerMode||p.providerCheckoutId?"Use the original Square refund workflow for this payment.":p.reversalOfId||p.reversal?"This entry is a correction or has already been reversed.":p.sale.status==="VOID"?"This bill is voided.":null,effect:p.sale.membership?"Restores the amount due. An active membership will pause until its bill is settled, with the existing term and used visits preserved.":"Restores the amount due on this bill. No money is returned and attendance stays on record."};
+  return {kind,paymentId:p.id,label:p.sale.family.name,amountCents:p.amountCents,dueCents:p.sale.totalCents-p.sale.payments.reduce((s,e)=>s+e.amountCents,0),method:p.methodLabel,blockedReason:p.providerMode||p.providerCheckoutId?"Use the original Square refund workflow for this payment.":p.reversalOfId||p.reversal?"This entry is a correction or has already been reversed.":p.cashRefunds.length?refundedMessage:p.sale.status==="VOID"?"This bill is voided.":null,effect:p.sale.membership?"Restores the amount due. An active membership will pause until its bill is settled, with the existing term and used visits preserved.":"Restores the amount due on this bill. No money is returned and attendance stays on record."};
  }
  if(kind!=="party")throw new PaymentError("Choose a valid payment type.");
- const p=await tx.eventPayment.findFirst({where:{id:paymentId,tenantId},include:{reversal:{select:{id:true}},party:true}});
+ const p=await tx.eventPayment.findFirst({where:{id:paymentId,tenantId},include:{cashRefunds:{where:{voidedAt:null},select:{id:true}},reversal:{select:{id:true}},party:true}});
  if(!p||p.party.tenantId!==tenantId)throw new PaymentError("Payment not found.",404);
- return {kind,paymentId:p.id,label:p.party.title,amountCents:Math.round(Number(p.amount)*100),dueCents:Math.round(Number(p.party.balanceDue??0)*100),method:p.method,blockedReason:p.providerMode||p.providerCheckoutId?"Use the original Square refund workflow for this payment.":p.reversalOfId||p.reversal?"This entry is a correction or has already been reversed.":p.purpose==="DEPOSIT"&&p.balanceAppliedCents===null?"This older deposit has no saved balance allocation. Review its historical allocation before making a correction.":null,effect:"Restores the amount previously applied to this party's balance. An affected deposit requirement becomes unpaid. Booking status, reserved time, attendance and signed records remain unchanged; no money is returned."};
+ return {kind,paymentId:p.id,label:p.party.title,amountCents:Math.round(Number(p.amount)*100),dueCents:Math.round(Number(p.party.balanceDue??0)*100),method:p.method,blockedReason:p.providerMode||p.providerCheckoutId?"Use the original Square refund workflow for this payment.":p.reversalOfId||p.reversal?"This entry is a correction or has already been reversed.":p.cashRefunds.length?refundedMessage:p.purpose==="DEPOSIT"&&p.balanceAppliedCents===null?"This older deposit has no saved balance allocation. Review its historical allocation before making a correction.":null,effect:"Restores the amount previously applied to this party's balance. An affected deposit requirement becomes unpaid. Booking status, reserved time, attendance and signed records remain unchanged; no money is returned."};
 }
 export async function reverseManualPayment(tx:Prisma.TransactionClient,actor:Actor,body:Record<string,unknown>){
  if(!hasPermission(actor.accessRole,"payments.refund"))throw new PaymentError("A manager must correct recorded payments.",403);
@@ -22,12 +23,13 @@ export async function reverseManualPayment(tx:Prisma.TransactionClient,actor:Act
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${actor.tenantId} FOR UPDATE`);
  const hash=signingHash({body,staffId:actor.employeeId}),requestId=body.requestId,reason=body.reason.trim();
  if(body.kind==="counter"){
-  const original=await tx.counterPayment.findFirst({where:{id:body.paymentId,tenantId:actor.tenantId},include:{sale:{include:{payments:true,membership:true}}}});
+  const original=await tx.counterPayment.findFirst({where:{id:body.paymentId,tenantId:actor.tenantId},include:{cashRefunds:{where:{voidedAt:null},select:{id:true}},sale:{include:{payments:true,membership:true}}}});
   if(!original)throw new PaymentError("Payment not found.",404);
   const prior=await tx.counterPayment.findUnique({where:{tenantId_requestId:{tenantId:actor.tenantId,requestId}}});
   if(prior){if(prior.requestHash!==hash||prior.reversalOfId!==original.id)throw new PaymentError("This request already saved different details.",409);return {saved:true,replayed:true,paymentId:prior.id};}
   if(original.providerMode||original.providerCheckoutId||original.reversalOfId||original.amountCents<=0)throw new PaymentError("Square payments must use their original refund workflow. Entry reversals cannot be reversed again.",409);
   if(await tx.counterPayment.findUnique({where:{reversalOfId:original.id}}))throw new PaymentError("This payment was already reversed.",409);
+  if(original.cashRefunds.length)throw new PaymentError(refundedMessage,409);
   const sale=original.sale;if(sale.tenantId!==actor.tenantId)throw new PaymentError("Payment not found.",404);if(sale.status==="VOID")throw new PaymentError("A voided bill needs review.",409);
   await assertNoPendingPayment(tx,actor.tenantId,[`sale:${sale.id}`]);
   const due=sale.totalCents-sale.payments.reduce((sum,p)=>sum+p.amountCents,0);
@@ -41,12 +43,13 @@ export async function reverseManualPayment(tx:Prisma.TransactionClient,actor:Act
   }
   return {saved:true,replayed:false,paymentId:reversal.id,dueCents:due+original.amountCents};
  }
- const original=await tx.eventPayment.findFirst({where:{id:body.paymentId,tenantId:actor.tenantId},include:{party:true}});
+ const original=await tx.eventPayment.findFirst({where:{id:body.paymentId,tenantId:actor.tenantId},include:{cashRefunds:{where:{voidedAt:null},select:{id:true}},party:true}});
  if(!original)throw new PaymentError("Payment not found.",404);
  const prior=await tx.eventPayment.findFirst({where:{tenantId:actor.tenantId,partyId:original.partyId,requestId}});
  if(prior){if(prior.requestFingerprint!==hash||prior.reversalOfId!==original.id)throw new PaymentError("This request already saved different details.",409);return {saved:true,replayed:true,paymentId:prior.id};}
  if(original.providerMode||original.providerCheckoutId||original.reversalOfId||original.status!=="PAID"||Number(original.amount)<=0)throw new PaymentError("Square payments must use their original refund workflow. Entry reversals cannot be reversed again.",409);
  if(await tx.eventPayment.findUnique({where:{reversalOfId:original.id}}))throw new PaymentError("This payment was already reversed.",409);
+  if(original.cashRefunds.length)throw new PaymentError(refundedMessage,409);
  await assertNoPendingPayment(tx,actor.tenantId,[`party:${original.partyId}`]);
  const amountCents=Math.round(Number(original.amount)*100),applied=original.balanceAppliedCents??(original.purpose==="BALANCE"?amountCents:null);
  if(applied===null)throw new PaymentError("This older deposit has no saved balance allocation. A manager must review its historical allocation before correcting it.",409);

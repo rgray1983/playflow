@@ -4,15 +4,18 @@ import {useEffect, useState} from "react";
 import SigningDialog from "@/components/forms/SigningDialog";
 import {useStaffIdentity} from "@/components/StaffIdentity";
 import {dollars} from "@/lib/counter/receipt";
+import CashRefundDialog from "./CashRefundDialog";
 import ManualCorrectionDialog from "./ManualCorrectionDialog";
 import RefundDialog from "./RefundDialog";
 import PaymentRecoveryPanel from "./PaymentRecoveryPanel";
 
 type Payment = {
+  cashRefunds: {id: string; amountCents: number; reason: string; staffName: string; refundedAt: string; voidedAt: string | null; voidReason: string | null}[];
   id: string;
   kind: "counter" | "party";
   amountCents: number;
   method: string;
+  cash: boolean;
   providerMode: string | null;
   providerCheckoutId: string | null;
   reversalOfId: string | null;
@@ -44,6 +47,7 @@ function PaymentHistoryContent({familyId, partyId, refreshKey, onChanged}: Props
   const [revision, setRevision] = useState(0);
   const [refund, setRefund] = useState("");
   const [correction, setCorrection] = useState<{kind: "counter" | "party"; paymentId: string} | null>(null);
+  const [cashRefund, setCashRefund] = useState<{kind: "counter" | "party"; paymentId: string} | null>(null);
   const [mode, setMode] = useState("sandbox");
   useEffect(() => {
     const c = new AbortController();
@@ -84,12 +88,16 @@ function PaymentHistoryContent({familyId, partyId, refreshKey, onChanged}: Props
         {!data.square.length && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">No Square payments yet.</p>}
       </section>
       {!!manual.length && <section className="space-y-3" aria-label="Manually recorded payments">
-        <div><h4 className="font-semibold">Other recorded payments</h4><p className="mt-1 text-sm text-gray-600">Correct an entry only if it was recorded by mistake. Corrections restore the amount due and do not return money.</p></div>
+        <div><h4 className="font-semibold">Other recorded payments</h4><p className="mt-1 text-sm text-gray-600">Return cash when you hand money back; the bill stays settled. Correct an entry only if it was recorded by mistake; that restores the amount due.</p></div>
         {manual.map(p => <article key={p.id} className="space-y-2 rounded-xl border bg-white p-4">
           <p className="font-semibold">{dollars(p.amountCents)} · {p.method}{p.reversalOfId ? " · entry correction" : reversed.has(p.id) ? " · corrected" : ""}</p>
           {p.note && <p className="text-sm">{p.note}</p>}
           <p className="text-sm text-gray-600">{p.staffName ?? "Venue"} · {date(p.collectedAt)}</p>
-          {canManage && p.amountCents > 0 && !p.reversalOfId && !reversed.has(p.id) && <button className={action} onClick={() => setCorrection({kind: p.kind, paymentId: p.id})}>Correct entry</button>}
+          {p.cashRefunds.map(r => <p key={r.id} className="text-sm">{r.voidedAt ? <span className="line-through">Cash returned: {dollars(r.amountCents)}</span> : <strong>Cash returned: {dollars(r.amountCents)}</strong>} · {date(r.refundedAt)} · {r.staffName}{r.reason ? ` · ${r.reason}` : ""}{r.voidedAt ? ` · Voided: ${r.voidReason}` : ""}</p>)}
+          {canManage && p.amountCents > 0 && !p.reversalOfId && !reversed.has(p.id) && <div className="flex flex-wrap gap-3">
+            {p.cash && <button className={action} onClick={() => setCashRefund({kind: p.kind, paymentId: p.id})}>{p.cashRefunds.some(r => !r.voidedAt) ? "Cash refunds" : "Return cash"}</button>}
+            {!p.cashRefunds.some(r => !r.voidedAt) && <button className={action} onClick={() => setCorrection({kind: p.kind, paymentId: p.id})}>Correct entry</button>}
+          </div>}
         </article>)}
       </section>}
       {!!data.manual.some(p => p.providerMode || p.providerCheckoutId) && <details className="rounded-xl border bg-white p-4"><summary className="cursor-pointer font-semibold">Square payment entry details</summary><p className="mt-3 text-sm text-gray-600">These are the original bill entries behind the Square payments above. They are not additional collections.</p><div className="mt-3 space-y-3">{data.manual.filter(p => p.providerMode || p.providerCheckoutId).map(p => <article key={p.id} className="border-t pt-3 text-sm"><p className="font-semibold">{dollars(p.amountCents)} · {p.method}{p.providerMode === "sandbox" ? " · SANDBOX test" : ""}</p><p>{p.staffName ?? "Venue"} · {date(p.collectedAt)}</p></article>)}</div></details>}
@@ -101,6 +109,7 @@ function PaymentHistoryContent({familyId, partyId, refreshKey, onChanged}: Props
       <PaymentRecoveryPanel refreshKey={revision} mode={mode} familyId={familyId} partyId={partyId} onChanged={changed}/>
     </div></details>}
     {correction && <ManualCorrectionDialog {...correction} onClose={() => setCorrection(null)} onChanged={changed}/>}
+    {cashRefund && <CashRefundDialog {...cashRefund} onClose={() => setCashRefund(null)} onChanged={changed}/>}
     {refund && <RefundDialog checkoutId={refund} onClose={() => setRefund("")} onChanged={changed}/>}
   </div>;
 }

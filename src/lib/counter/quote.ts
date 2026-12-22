@@ -1,6 +1,8 @@
 import { type CommerceSettingsPayload } from "@/lib/commerce-settings";
 import { FormError } from "@/lib/waivers/signing";
 export type QuoteLine = {
+    // Saved so later product edits cannot change how a past sale is reported.
+    category?: string;
     id: string;
     label: string;
     priceCents: number;

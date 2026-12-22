@@ -1,6 +1,16 @@
 import {NextResponse} from "next/server";
 import {getStaffTenant,withStaff} from "@/lib/auth/staff";
 import {dailyReport} from "@/lib/reports/daily";
+import {ReportError} from "@/lib/reports/limits";
 import {localDay} from "@/lib/calendar/dates";
-async function get(request:Request){const t=await getStaffTenant();if(!t)return NextResponse.json({error:"Business not found."},{status:404});const q=new URL(request.url).searchParams,day=q.get("day")??localDay(new Date(),t.timezone);if(q.has("mode")&&!["live","sandbox"].includes(q.get("mode")!))return NextResponse.json({error:"Choose Live or Sandbox."},{status:400});try{return NextResponse.json(await dailyReport(t.id,t.timezone,day,q.get("mode")==="sandbox"?"sandbox":"live"));}catch(e){if(e instanceof Error&&e.message==="Choose a valid calendar date.")return NextResponse.json({error:e.message},{status:400});throw e;}}
+import {reportFailure} from "@/lib/reports/response";
+async function get(request:Request){
+  const tenant=await getStaffTenant();
+  if(!tenant)return NextResponse.json({error:"Business not found."},{status:404});
+  const query=new URL(request.url).searchParams,mode=query.get("mode")??"live",day=query.get("day")??localDay(new Date(),tenant.timezone);
+  try{
+    if(mode!=="live"&&mode!=="sandbox")throw new ReportError("Choose Live or Sandbox.");
+    return NextResponse.json(await dailyReport(tenant.id,tenant.timezone,day,mode,query.get("through")||day));
+  }catch(error){return reportFailure(error);}
+}
 export const GET = withStaff("payments.write",get);
