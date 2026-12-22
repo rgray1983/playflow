@@ -6,7 +6,7 @@ import {signingHash} from "@/lib/waivers/signing";
 import {summarize} from "@/lib/reports/ledger";
 import {ReportError} from "@/lib/reports/limits";
 import {outstandingBalances} from "@/lib/reports/outstanding";
-import {compareLines,daySources,expectedCash,fingerprint,type DaySource,type DaySpan,type ReentryAnswer,type SourceLine} from "./sources";
+import {answerCents,compareLines,daySources,expectedCash,fingerprint,type DaySource,type DaySpan,type Carry,type ReentryAnswer,type SourceLine} from "./sources";
 
 type DB=Prisma.TransactionClient;
 type Actor={tenantId:string;employeeId:string;name:string;accessRole:string};
@@ -42,6 +42,15 @@ async function business(tx:DB,tenantId:string){
 const latest=(tx:DB,tenantId:string,businessDay:string)=>tx.dailyCloseout.findFirst({where:{tenantId,businessDay},orderBy:{revision:"desc"},include:{events:{orderBy:{createdAt:"desc"}}}});
 type Closeout=NonNullable<Awaited<ReturnType<typeof latest>>>;
 const isReopened=(closeout:Pick<Closeout,"events">)=>closeout.events.some(e=>e.action==="REOPENED");
+/**
+ * Closing a reopened day starts from what was last saved. Counted cash, cash removed for deposit and a
+ * deliberately changed opening amount stay as they were until a manager changes them.
+ */
+function startingPoint(previous:Closeout|null,carry:Carry){
+  if(!previous)return {openingCents:carry?.cents??null,countedCents:null,removedCents:0,reentries:{} as Record<string,number>,note:null,revision:null};
+  const snapshot=previous.snapshot as unknown as CloseoutSnapshot,chosen=snapshot.opening.carriedCents===null||snapshot.opening.carriedCents!==previous.openingCents;
+  return {openingCents:chosen?previous.openingCents:carry?.cents??previous.openingCents,countedCents:previous.countedCents,removedCents:previous.removedCents,reentries:Object.fromEntries(snapshot.reentries.map(r=>[r.id,answerCents(r)])),note:previous.note,revision:previous.revision};
+}
 /** A closed day keeps the exact start and end it was closed with, even if the timezone changes later. */
 const savedSpan=(c:{businessDay:string;rangeStart:Date;rangeEnd:Date}):DaySpan=>({day:c.businessDay,gte:c.rangeStart,lt:c.rangeEnd});
 
@@ -80,7 +89,7 @@ export async function closeoutView(tx:DB,actor:Actor,requested?:string|null){
     day,today,timezone,status,
     closeout:closed?history.find(h=>h.id===closed.id)!:null,
     preview:{
-      reviewHash:reviewHash(source,unresolved),opening:source.carry,drawer:source.drawer,reentries:source.reentries,movements:source.movements,summary:summarize(source.entries),
+      reviewHash:reviewHash(source,unresolved),opening:source.carry,starting:startingPoint(status==="REOPENED"?current:null,source.carry),drawer:source.drawer,reentries:source.reentries,movements:source.movements,summary:summarize(source.entries),
       warnings:{unresolved,unclosedDays:gapDays,unbilledVisits:outstanding.unbilledVisits.count,timezoneShift:!!previous&&!current&&previous.timezone!==timezone&&previous.rangeEnd.getTime()!==span.gte.getTime()&&addDays(previous.businessDay,1)===day},
     },
     history:history.filter(h=>recent.some(c=>c.id===h.id)).map(({summary,drawer,outstanding:owed,...h})=>{void drawer;void owed;return {...h,collectedCents:summary.collectedCents,netCents:summary.netCents,changes:h.changes.length};}),
@@ -127,8 +136,7 @@ export async function closeDay(tx:DB,actor:Actor,body:Record<string,unknown>){
   onlyFields(body,["day","countedCents","removedCents","openingCents","note","reentries","reviewHash","acknowledgeUnresolved","requestId"]);
   const {tenantId}=actor,requestId=requestKey(body.requestId),requestHash=signingHash({body,staffId:actor.employeeId});
   if(typeof body.day!=="string")throw new ReportError("Choose a day to close.");
-  const day=body.day,countedCents=cents(body.countedCents,"counted cash amount"),removedCents=cents(body.removedCents??0,"amount removed for deposit"),typedNote=text(body.note,"note",false);
-  if(removedCents>countedCents)throw new ReportError("Cash removed cannot be more than the cash counted.");
+  const day=body.day,countedCents=cents(body.countedCents,"counted cash amount"),typedNote=text(body.note,"note",false);
   // Payments, refunds and corrections use the same lock, so nothing can land halfway through a close.
   await lock(tx,tenantId);
   const prior=await tx.dailyCloseout.findUnique({where:{tenantId_requestId:{tenantId,requestId}}});
@@ -143,15 +151,19 @@ export async function closeDay(tx:DB,actor:Actor,body:Record<string,unknown>){
   const span=current?savedSpan(current):{day,...dayRange(day,timezone)},[source]=await daySources(tx,tenantId,timezone,[span]),unresolved=await unresolvedCount(tx,tenantId);
   if(body.reviewHash!==reviewHash(source,unresolved))throw new ReportError("Payments changed while you were counting. Review the updated expected cash.",409);
   if(unresolved&&body.acknowledgeUnresolved!==true)throw new ReportError("Acknowledge the unresolved Square payments or refunds before closing.",409);
-  const carried=source.carry?.cents??null;
-  if(carried===null&&body.openingCents===undefined)throw new ReportError("Enter the cash that was in the drawer at the start of the day.");
-  const openingCents=body.openingCents===undefined?carried!:cents(body.openingCents,"opening cash amount");
+  const carried=source.carry?.cents??null,starting=startingPoint(current,source.carry);
+  // An amount left out of the request keeps its saved value instead of becoming zero.
+  const removedCents=body.removedCents===undefined?starting.removedCents:cents(body.removedCents,"amount removed for deposit");
+  if(removedCents>countedCents)throw new ReportError("Cash removed cannot be more than the cash counted.");
+  if(starting.openingCents===null&&body.openingCents===undefined)throw new ReportError("Enter the cash that was in the drawer at the start of the day.");
+  const openingCents=body.openingCents===undefined?starting.openingCents!:cents(body.openingCents,"opening cash amount");
   const answers=(body.reentries??{}) as Record<string,unknown>;
-  if(typeof answers!=="object"||Array.isArray(answers)||Object.keys(answers).length!==source.reentries.length||source.reentries.some(r=>typeof answers[r.id]!=="boolean"))throw new ReportError("Say whether each re-entered cash payment is in today's drawer.",409);
-  const reentries=source.reentries.map((r):ReentryAnswer=>({...r,earlier:answers[r.id]===true})),earlierCents=reentries.filter(r=>r.earlier).reduce((sum,r)=>sum+r.amountCents,0);
+  if(typeof answers!=="object"||Array.isArray(answers)||Object.keys(answers).length!==source.reentries.length||source.reentries.some(r=>!Number.isSafeInteger(answers[r.id])||Number(answers[r.id])<0||Number(answers[r.id])>r.amountCents))throw new ReportError("Say which drawer each re-entered cash payment was counted in.",409);
+  const reentries=source.reentries.map((r):ReentryAnswer=>({...r,earlierCents:Number(answers[r.id])})),earlierCents=reentries.reduce((sum,r)=>sum+r.earlierCents,0);
   const expectedCents=expectedCash(openingCents,source.drawer,earlierCents);
   if(!typedNote&&countedCents!==expectedCents)throw new ReportError("Add a note about the difference before closing.");
-  if(!typedNote&&carried!==null&&openingCents!==carried)throw new ReportError("Add a note explaining the changed opening cash.");
+  if(!typedNote&&starting.openingCents!==null&&openingCents!==starting.openingCents)throw new ReportError("Add a note explaining the changed opening cash.");
+  if(!typedNote&&current&&(countedCents!==starting.countedCents||removedCents!==starting.removedCents))throw new ReportError("Add a note explaining what changed since this day was last closed.");
   const {rows,...outstanding}=await outstandingBalances(tx,tenantId);void rows;
   const snapshot:CloseoutSnapshot={version:1,summary:summarize(source.entries),outstanding,opening:{carriedCents:carried,fromDay:source.carry?.day??null},drawer:{...source.drawer,earlierCents},reentries,lines:source.lines,unresolvedAtClose:unresolved};
   const saved=await tx.dailyCloseout.create({data:{tenantId,businessDay:day,revision:(current?.revision??0)+1,timezone:current?.timezone??timezone,rangeStart:span.gte,rangeEnd:span.lt,openingCents,expectedCents,countedCents,removedCents,note:typedNote,snapshot:snapshot as unknown as Prisma.InputJsonValue,fingerprint:fingerprint(source.lines),staffId:actor.employeeId,staffName:actor.name,requestId,requestHash}});

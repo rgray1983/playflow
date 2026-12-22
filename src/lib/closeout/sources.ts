@@ -1,5 +1,5 @@
 import {Prisma} from "@/generated/prisma/client";
-import {localDay} from "@/lib/calendar/dates";
+import {addDays,localDay} from "@/lib/calendar/dates";
 import {signingHash} from "@/lib/waivers/signing";
 import {kindLabels,ledgerEntries,methodKey,methodLabels,toCents,type DateRange,type LedgerEntry} from "@/lib/reports/ledger";
 import {movementLabels} from "@/lib/reports/labels";
@@ -11,7 +11,11 @@ export type DaySpan={day:string}&DateRange;
 /** One fact behind a closeout, in the exact form that is saved and compared later. */
 export type SourceLine={key:string;what:string;label:string;amountCents:number;method:string;at:string;detail:string};
 export type Reentry={id:string;source:"counter"|"party";label:string;amountCents:number;at:string;originalDay:string};
-export type ReentryAnswer=Reentry&{earlier:boolean};
+/** `earlierCents` is the part already counted in the original day's drawer. The rest belongs to the day it was entered. */
+export type ReentryAnswer=Reentry&{earlierCents:number};
+type SavedAnswer=Reentry&{earlier?:boolean;earlierCents?:number};
+/** Closeouts saved before split answers existed only said yes or no. */
+export const answerCents=(answer:SavedAnswer)=>answer.earlierCents??(answer.earlier?answer.amountCents:0);
 export type Movement={id:string;businessDay:string;kind:string;amountCents:number;reason:string;staffName:string;createdAt:Date;voidedAt:Date|null;voidedBy:string|null;voidReason:string|null};
 export type Carry={day:string;cents:number}|null;
 export type Drawer={cashReceivedCents:number;correctionCents:number;cashRefundCents:number;cashInCents:number;cashOutCents:number;movedInCents:number};
@@ -36,45 +40,72 @@ export function compareLines(saved:SourceLine[],current:SourceLine[]):SourceChan
 }
 
 type CashEntry={id:string;source:"counter"|"party";target:string;label:string;amountCents:number;cash:boolean;at:Date;reversalOfId:string|null;originalAt:Date|null};
-/** Payment history of every bill or party in these days that has a correction. */
+/**
+ * Full payment history of every corrected bill or party that touches these days. The payment, its
+ * correction and its replacement can each fall on a different day, so all three are looked for.
+ */
 async function correctedTargets(db:DB,tenantId:string,range:DateRange):Promise<CashEntry[]>{
   const live={OR:[{providerMode:null},{providerMode:"live"}]};
+  const touches={AND:[
+    {payments:{some:{reversalOfId:{not:null}}}},
+    {OR:[{payments:{some:{collectedAt:range}}},{payments:{some:{reversalOf:{collectedAt:range}}}}]},
+  ]};
   const [counter,party]=await Promise.all([
-    db.counterPayment.findMany({where:{tenantId,...live,sale:{tenantId,payments:{some:{reversalOfId:{not:null},OR:[{collectedAt:range},{reversalOf:{collectedAt:range}}]}}}},select:{id:true,saleId:true,amountCents:true,method:true,providerMode:true,collectedAt:true,reversalOfId:true,reversalOf:{select:{collectedAt:true}},sale:{select:{family:{select:{name:true}}}}}}),
-    db.eventPayment.findMany({where:{tenantId,status:"PAID",...live,party:{tenantId,payments:{some:{reversalOfId:{not:null},OR:[{collectedAt:range},{reversalOf:{collectedAt:range}}]}}}},select:{id:true,partyId:true,amount:true,method:true,providerMode:true,collectedAt:true,reversalOfId:true,reversalOf:{select:{collectedAt:true}},party:{select:{title:true}}}}),
+    db.counterPayment.findMany({where:{tenantId,...live,sale:{tenantId,...touches}},select:{id:true,saleId:true,amountCents:true,method:true,providerMode:true,collectedAt:true,reversalOfId:true,reversalOf:{select:{collectedAt:true}},sale:{select:{family:{select:{name:true}}}}}}),
+    db.eventPayment.findMany({where:{tenantId,status:"PAID",...live,party:{tenantId,...touches}},select:{id:true,partyId:true,amount:true,method:true,providerMode:true,collectedAt:true,reversalOfId:true,reversalOf:{select:{collectedAt:true}},party:{select:{title:true}}}}),
   ]);
   return [
     ...counter.map((p):CashEntry=>({id:p.id,source:"counter",target:`sale:${p.saleId}`,label:p.sale.family.name,amountCents:p.amountCents,cash:methodKey(p.method,p.providerMode)==="cash",at:p.collectedAt,reversalOfId:p.reversalOfId,originalAt:p.reversalOf?.collectedAt??null})),
     ...party.map((p):CashEntry=>({id:p.id,source:"party",target:`party:${p.partyId}`,label:p.party.title,amountCents:toCents(p.amount),cash:methodKey(p.method,p.providerMode)==="cash",at:p.collectedAt,reversalOfId:p.reversalOfId,originalAt:p.reversalOf?.collectedAt??null})),
   ].sort((a,b)=>a.at.getTime()-b.at.getTime()||(a.id<b.id?-1:1));
 }
-/** Cash recorded to replace a corrected entry from an earlier day may already have been counted then. */
+/**
+ * Cash entered to replace a corrected entry from an earlier day may already have been counted then.
+ * A replacement can be split over several payments and days, so each one uses up part of the corrected
+ * amount until none is left. If a replacement is itself corrected, its own replacement still points to
+ * the first day. Entries must be in time order.
+ */
 export function findReentries(entries:CashEntry[],span:DaySpan,timezone:string):Reentry[]{
-  const waiting=new Map<string,Date>(),found:Reentry[]=[];
+  const waiting=new Map<string,{origin:Date;cents:number}[]>(),origins=new Map<string,Date>(),reversed=new Set(entries.flatMap(e=>e.reversalOfId?[e.reversalOfId]:[])),found:Reentry[]=[];
   for(const entry of entries){
-    if(entry.reversalOfId){if(entry.originalAt)waiting.set(entry.target,entry.originalAt);continue;}
-    if(entry.amountCents<=0)continue;
-    const original=waiting.get(entry.target);
-    if(!original)continue;
-    waiting.delete(entry.target);
-    if(entry.cash&&inside(entry.at,span)&&original<span.gte)found.push({id:entry.id,source:entry.source,label:entry.label,amountCents:entry.amountCents,at:entry.at.toISOString(),originalDay:localDay(original,timezone)});
+    const queue=waiting.get(entry.target)??[];
+    if(entry.reversalOfId){
+      const origin=origins.get(entry.reversalOfId)??entry.originalAt;
+      if(origin)waiting.set(entry.target,[...queue,{origin,cents:Math.abs(entry.amountCents)}]);
+      continue;
+    }
+    if(entry.amountCents<=0||!queue.length)continue;
+    const {origin}=queue[0];let left=entry.amountCents;
+    while(left>0&&queue.length){const used=Math.min(left,queue[0].cents);queue[0].cents-=used;left-=used;if(!queue[0].cents)queue.shift();}
+    origins.set(entry.id,origin);
+    // A replacement that was corrected again cancels itself out on its own day, so it needs no answer.
+    if(entry.cash&&!reversed.has(entry.id)&&inside(entry.at,span)&&origin<span.gte)found.push({id:entry.id,source:entry.source,label:entry.label,amountCents:entry.amountCents,at:entry.at.toISOString(),originalDay:localDay(origin,timezone)});
   }
   return found;
+}
+
+/** Later closeouts can say that re-entered cash was really counted in one of these drawers. */
+async function movedIntoDays(db:DB,tenantId:string,timezone:string,days:string[],targets:CashEntry[]){
+  const reversed=new Set(targets.flatMap(e=>e.reversalOfId?[e.reversalOfId]:[]));
+  // Only days holding a payment on a corrected bill can have answers. Neighbours cover a changed timezone.
+  const closeDays=[...new Set(targets.filter(e=>e.cash&&!e.reversalOfId&&!reversed.has(e.id)).flatMap(e=>{const day=localDay(e.at,timezone);return [addDays(day,-1),day,addDays(day,1)];}))];
+  if(!closeDays.length)return [];
+  const rows=await db.$queryRaw<{day:string;item:SavedAnswer}[]>(Prisma.sql`SELECT item->>'originalDay' AS day,item FROM "DailyCloseout" c CROSS JOIN LATERAL jsonb_array_elements(c.snapshot->'reentries') item
+    WHERE c."tenantId"=${tenantId} AND c."businessDay" IN (${Prisma.join(closeDays)}) AND item->>'originalDay' IN (${Prisma.join(days)})
+    AND NOT EXISTS (SELECT 1 FROM "DailyCloseout" n WHERE n."tenantId"=c."tenantId" AND n."businessDay"=c."businessDay" AND n.revision>c.revision)`);
+  return rows.flatMap(({day,item})=>{const amountCents=answerCents(item);return amountCents>0&&!reversed.has(item.id)?[{day,item:{...item,amountCents}}]:[];});
 }
 
 export async function daySources(db:DB,tenantId:string,timezone:string,spans:DaySpan[]):Promise<DaySource[]>{
   if(!spans.length)return [];
   const range={gte:new Date(Math.min(...spans.map(s=>s.gte.getTime()))),lt:new Date(Math.max(...spans.map(s=>s.lt.getTime())))},days=spans.map(s=>s.day);
-  const [entries,targets,movements,closeouts,moved]=await Promise.all([
+  const [entries,targets,movements,closeouts]=await Promise.all([
     ledgerEntries(db,tenantId,"live",range),
     correctedTargets(db,tenantId,range),
     db.cashMovement.findMany({where:{tenantId,businessDay:{in:days}},orderBy:{createdAt:"asc"},select:{id:true,businessDay:true,kind:true,amountCents:true,reason:true,staffName:true,createdAt:true,voidedAt:true,voidedBy:true,voidReason:true}}),
     db.$queryRaw<{businessDay:string;countedCents:number;removedCents:number}[]>(Prisma.sql`SELECT DISTINCT ON ("businessDay") "businessDay","countedCents","removedCents" FROM "DailyCloseout" WHERE "tenantId"=${tenantId} AND "businessDay"<${days.reduce((a,b)=>a>b?a:b)} ORDER BY "businessDay" DESC,revision DESC`),
-    // Later days can say that a re-entered payment was really counted in one of these drawers.
-    db.$queryRaw<{day:string;item:ReentryAnswer}[]>(Prisma.sql`SELECT item->>'originalDay' AS day,item FROM "DailyCloseout" c CROSS JOIN LATERAL jsonb_array_elements(c.snapshot->'reentries') item
-      WHERE c."tenantId"=${tenantId} AND item->>'originalDay' IN (${Prisma.join(days)}) AND (item->>'earlier')::boolean
-      AND NOT EXISTS (SELECT 1 FROM "DailyCloseout" n WHERE n."tenantId"=c."tenantId" AND n."businessDay"=c."businessDay" AND n.revision>c.revision)`),
   ]);
+  const moved=await movedIntoDays(db,tenantId,timezone,days,targets);
   return spans.map(span=>{
     const own=entries.filter(e=>inside(e.at,span)),dayMovements=movements.filter(m=>m.businessDay===span.day),active=dayMovements.filter(m=>!m.voidedAt);
     const previous=closeouts.find(c=>c.businessDay<span.day),carry=previous?{day:previous.businessDay,cents:previous.countedCents-previous.removedCents}:null;

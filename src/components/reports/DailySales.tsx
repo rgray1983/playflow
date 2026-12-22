@@ -7,7 +7,6 @@ import ManualCorrectionDialog from "@/components/payments/ManualCorrectionDialog
 import PaymentRecoveryPanel from "@/components/payments/PaymentRecoveryPanel";
 import RefundDialog from "@/components/payments/RefundDialog";
 import {dollars} from "@/lib/counter/receipt";
-import {downloadCsv,toCsv} from "@/lib/reports/csv";
 import type {dailyReport} from "@/lib/reports/daily";
 import {methodLabels,type MethodKey} from "@/lib/reports/labels";
 import {refundTypeLabels,saleTypeLabels,type RefundType,type SaleType} from "@/lib/reports/sale-types";
@@ -34,10 +33,6 @@ export default function DailySales(){
     ...data.partyPayments.map(p=>({id:p.id,label:p.party.title,type:p.reversalOfId?"Entry correction":p.purpose==="DEPOSIT"?"Party deposit":"Party balance",source:"party" as const,cents:p.amountCents,method:p.providerMode?"Square card":p.method==="CARD"?"Card":p.method==="CASH"?"Cash":"Other",at:p.collectedAt,manual:manual(p),cash:p.method==="CASH",returned:p.cashRefunds.reduce((sum,r)=>sum+r.amountCents,0)})),
   ].sort((a,b)=>new Date(b.at).getTime()-new Date(a.at).getTime()):[];
   const when=(value:string|Date)=>new Date(value).toLocaleString("en-US",{timeZone:data?.timezone,month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-  function exportDisplayed(){
-    if(!data)return;
-    downloadCsv(`playflow-displayed-payments-${data.day}-${data.mode}.csv`,toCsv([["Payment ID","Type","Customer / party","Amount USD","Method","Collected at","Report mode"],...payments.map(p=>[p.id,p.type,p.label,{cents:p.cents},p.method,new Date(p.at).toISOString(),data.mode])]));
-  }
   const b=data?.breakdown,saleTypes=(b?Object.entries(b.saleTypes):[]) as [SaleType,number][],refundTypes=(b?Object.entries(b.refundTypes):[]) as [RefundType,number][];
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -68,7 +63,7 @@ export default function DailySales(){
           {!!data.breakdown.taxCents&&<p className="text-sm text-gray-600">Taxes shown are the share of money collected. They are not a sales tax filing.</p>}
         </Card>
       </div>
-      <Card title="Payment activity" action={canExport?<div className="flex flex-wrap gap-3"><ExportButton type="payments" from={data.day} through={data.through} mode={data.mode}>Export payments</ExportButton><ExportButton type="collections" from={data.day} through={data.through} mode={data.mode}>Export daily summary</ExportButton></div>:<button onClick={exportDisplayed} className={secondary}>Export displayed payments</button>}>
+      <Card title="Payment activity" action={canExport?<div className="flex flex-wrap gap-3"><ExportButton type="payments" from={data.day} through={data.through} mode={data.mode}>Export payments</ExportButton><ExportButton type="collections" from={data.day} through={data.through} mode={data.mode}>Export daily summary</ExportButton></div>:null}>
         {(data.counterPayments.length>=100||data.partyPayments.length>=100)&&<p className="text-sm">Showing the latest 100 counter and 100 party payments. The totals above include every payment.</p>}
         {!payments.length?<p>No collections for these dates and mode.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Time","Customer / party","Type","Method","Amount",...(canManage?["Actions"]:[])].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{payments.map(p=><tr key={p.id} className="border-t"><td className="whitespace-nowrap p-3">{when(p.at)}</td><td className="p-3">{p.label}</td><td className="p-3">{p.type}</td><td className="p-3">{p.method}</td><td className="p-3 tabular-nums">{dollars(p.cents)}{p.returned>0&&<p className="text-xs">{dollars(p.returned)} returned in cash</p>}</td>{canManage&&<td className="p-3"><div className="flex flex-wrap gap-x-4">{p.manual&&p.cash&&<button className="min-h-11 underline" onClick={()=>setCashRefund({kind:p.source,paymentId:p.id})}>{p.returned?"Cash refunds":"Return cash"}</button>}{p.manual&&!p.returned&&<button className="min-h-11 underline" onClick={()=>setCorrection({kind:p.source,paymentId:p.id})}>Correct entry</button>}</div></td>}</tr>)}</tbody></table></div>}
         {!!data.cashReturns.length&&<div className="space-y-2 border-t pt-4 text-sm"><h3 className="font-semibold">Cash returned</h3>{data.cashReturns.map(r=><p key={r.id} className="flex justify-between gap-3"><span>{when(r.at)} · {r.label}</span><strong className="tabular-nums">{dollars(r.amountCents)}</strong></p>)}</div>}

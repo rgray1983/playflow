@@ -19,6 +19,7 @@ const {reverseManualPayment}=await import("../../src/lib/payments/corrections");
 const {createProductSale,recordCounterPayment,recordCheckoutPayment}=await import("../../src/lib/counter/service");
 const {productCartQuote,saveCounterProduct}=await import("../../src/lib/counter/products");
 const {recordPartyPayment}=await import("../../src/lib/payments/party");
+const {beginAttempt,sendAttempt}=await import("../../src/lib/payments/refund-attempt");
 const {defaultCommerceSettings}=await import("../../src/lib/commerce-settings");
 const {receiptSelect}=await import("../../src/lib/counter/select");
 
@@ -98,8 +99,8 @@ test("5: a next-day correction and re-entry leave today's drawer right and flag 
   await reverse(v,"counter",p,1000,at("2026-12-04",10));const again=await pay(v,s.id,6000,at("2026-12-04",11));await pay(v,(await sale(v,"ADMISSION",2000)).id,2000,at("2026-12-04"));
   const {preview}=await view(v,"2026-12-04");
   assert.deepEqual(preview.reentries.map(r=>[r.id,r.originalDay]),[[again,"2026-12-03"]]);assert.equal(preview.drawer.correctionCents,0);assert.deepEqual(preview.opening,{day:"2026-12-03",cents:6000});
-  await assert.rejects(close(v,"2026-12-04",8000),/re-entered cash payment/);
-  await close(v,"2026-12-04",8000,{reentries:{[again]:true}});
+  await assert.rejects(close(v,"2026-12-04",8000),/which drawer/);await assert.rejects(close(v,"2026-12-04",8000,{reentries:{[again]:6001}}),/which drawer/);
+  await close(v,"2026-12-04",8000,{reentries:{[again]:6000}});
   const day4=await view(v,"2026-12-04");assert.equal(day4.closeout!.differenceCents,0);assert.equal(day4.closeout!.changes.length,0);
   // The money is now credited to the drawer that really held it: 50 - 50 + 60.
   const day3=await view(v,"2026-12-03"),d=day3.preview.drawer;assert.equal(d.cashReceivedCents+d.correctionCents+d.movedInCents,6000);assert.deepEqual(day3.closeout!.changes.map(c=>c.what).sort(),["Cash corrected on a later day","Cash re-entered on a later day"]);
@@ -156,7 +157,7 @@ test("19-22: one close wins, stale reviews fail, snapshots never change and swap
   await assert.rejects(close(v,day,2000),/already closed/);
   const reopen={id,reason:"Payment replaced",requestId:key()};await prisma.$transaction(tx=>reopenDay(tx,v.actor,reopen));assert.equal((await prisma.$transaction(tx=>reopenDay(tx,v.actor,reopen))).replayed,true);
   const stale=(await view(v,day)).preview.reviewHash;await pay(v,(await sale(v,"ADMISSION",500)).id,500,at(day));await assert.rejects(prisma.$transaction(tx=>closeDay(tx,v.actor,{...body,countedCents:2500,reviewHash:stale,requestId:key()})),/changed while you were counting/);
-  await close(v,day,2500);now=await view(v,day);assert.equal(now.closeout!.revision,2);assert.equal(now.closeout!.changes.length,0);assert.equal(JSON.stringify(await prisma.dailyCloseout.findUnique({where:{id}})),before);
+  await assert.rejects(close(v,day,2500),/what changed since/);await close(v,day,2500,{note:"Counted again with the late payment"});now=await view(v,day);assert.equal(now.closeout!.revision,2);assert.equal(now.closeout!.changes.length,0);assert.equal(JSON.stringify(await prisma.dailyCloseout.findUnique({where:{id}})),before);
   assert.deepEqual((await closeoutDetail(prisma,v.actor,id)).revisions.map(r=>r.revision),[2,1]);
   // A changed payment method alone is also a change.
   await prisma.$executeRaw`UPDATE "CounterPayment" SET method='card' WHERE "tenantId"=${v.id} AND "amountCents"=500`;assert.deepEqual((await view(v,day)).closeout!.changes.map(c=>c.type),["CHANGED"]);
@@ -209,4 +210,62 @@ test("dashboard, Reports and exports agree, and sandbox money stays out of close
   const v=await venue(),day="2026-12-21",p=await pay(v,(await sale(v,"ADMISSION",4000)).id,4000,at(day));await pay(v,(await sale(v,"ADMISSION",900)).id,900,at(day),"card",{sourceMode:"sandbox"});
   const r=await report(v,day);assert.equal(r.summary.netCents,4000);assert.equal((await dashboardFinance(v.id,TZ,day)).netCents,4000);assert.equal((await view(v,day)).preview.summary.netCents,4000);assert.equal((await report(v,day,day,"sandbox")).summary.netCents,900);
   await reverse(v,"counter",p,0,at(day));const rows=await exportRows(prisma,"payments",{tenantId:v.id,timezone:TZ,from:day,through:day,mode:"live"});assert.deepEqual(rows.slice(1).map(x=>(x[6] as {cents:number}).cents).sort(),[-4000,4000]);
+});
+
+const wrongEntry=async(v:Venue,cents:number,total:number)=>{const s=await sale(v,"ADMISSION",total),p=await pay(v,s.id,cents,at("2026-12-01"));await reverse(v,"counter",p,total-cents,at("2026-12-02"));return s.id;};
+const net=(d:{cashReceivedCents:number;correctionCents:number;movedInCents:number})=>d.cashReceivedCents+d.correctionCents+d.movedInCents;
+test("cash paid on day one, corrected on day two and re-entered on day three stays in day one's drawer",async()=>{
+  const v=await venue(),saleId=await wrongEntry(v,5000,6000),again=await pay(v,saleId,6000,at("2026-12-03"));
+  const two=(await view(v,"2026-12-02")).preview;assert.equal(net(two.drawer),0);assert.equal(two.reentries.length,0);
+  const three=(await view(v,"2026-12-03")).preview;assert.deepEqual(three.reentries.map(r=>[r.id,r.originalDay,r.amountCents]),[[again,"2026-12-01",6000]]);
+  await close(v,"2026-12-03",0,{reentries:{[again]:6000}});
+  const drawers=await Promise.all(["2026-12-01","2026-12-02","2026-12-03"].map(async day=>(await view(v,day)).preview.drawer));assert.deepEqual(drawers.map(net),[6000,0,6000]);
+  assert.equal((await view(v,"2026-12-03")).closeout!.differenceCents,0);
+});
+test("the same three-day path works for a party payment first recorded as a card",async()=>{
+  const v=await venue(),p=await party(v,100,0),entry=(await prisma.$transaction(tx=>recordPartyPayment(tx,v.actor,p.id,{purpose:"BALANCE",amount:"100.00",method:"card",requestId:key()},{collectedAt:at("2026-12-01")}))).paymentId;
+  await reverse(v,"party",entry,0,at("2026-12-02"));const again=(await partyPay(v,p.id,"BALANCE","100.00",at("2026-12-03"))).paymentId;
+  assert.deepEqual((await view(v,"2026-12-03")).preview.reentries.map(r=>[r.id,r.originalDay]),[[again,"2026-12-01"]]);await close(v,"2026-12-03",0,{reentries:{[again]:10000}});
+  assert.equal(net((await view(v,"2026-12-01")).preview.drawer),10000);
+});
+test("partial replacements on different days are each asked about, and one payment can be split between drawers",async()=>{
+  const v=await venue(),saleId=await wrongEntry(v,6000,9000),a=await pay(v,saleId,2000,at("2026-12-03")),b=await pay(v,saleId,5000,at("2026-12-04")),c=await pay(v,saleId,2000,at("2026-12-05"));
+  assert.deepEqual((await view(v,"2026-12-03")).preview.reentries.map(r=>r.id),[a]);assert.deepEqual((await view(v,"2026-12-04")).preview.reentries.map(r=>r.id),[b]);
+  // The corrected $60 is fully replaced, so the last $20 is ordinary new cash.
+  assert.deepEqual((await view(v,"2026-12-05")).preview.reentries.map(r=>r.id).includes(c),false);
+  await close(v,"2026-12-03",0,{reentries:{[a]:2000}});await close(v,"2026-12-04",1000,{reentries:{[b]:4000}});await close(v,"2026-12-05",3000);
+  for(const day of ["2026-12-03","2026-12-04","2026-12-05"])assert.equal((await view(v,day)).closeout!.differenceCents,0,day);
+  assert.equal(net((await view(v,"2026-12-01")).preview.drawer),6000);
+});
+test("a replacement that is itself corrected still points to the first day and counts once",async()=>{
+  const v=await venue(),saleId=await wrongEntry(v,5000,6000),wrong=await pay(v,saleId,4000,at("2026-12-03"));await close(v,"2026-12-03",0,{reentries:{[wrong]:4000}});
+  await reverse(v,"counter",wrong,2000,at("2026-12-04"));const right=await pay(v,saleId,6000,at("2026-12-05"));
+  assert.deepEqual((await view(v,"2026-12-05")).preview.reentries.map(r=>[r.id,r.originalDay]),[[right,"2026-12-01"]]);await close(v,"2026-12-05",0,{reentries:{[right]:6000}});
+  assert.equal(net((await view(v,"2026-12-01")).preview.drawer),6000);const three=await view(v,"2026-12-03");assert.equal(net(three.preview.drawer),0);assert.equal(three.preview.reentries.length,0);assert.ok(three.closeout!.changes.length>0);
+});
+test("a refund saved behind a lost response is found again, never repeated",async()=>{
+  const v=await venue(),p=await pay(v,(await sale(v,"ADMISSION",5000)).id,5000,at("2026-12-01")),review=()=>cashRefundReview(prisma,v.actor,"counter",p);
+  const post=async({requestId,...rest}:{requestId:string}&Record<string,unknown>)=>({status:200,body:await prisma.$transaction(tx=>recordCashRefund(tx,v.actor,{...rest,requestId}))});
+  const values=(remaining:number)=>({kind:"counter" as const,paymentId:p,amountCents:2000,expectedRemainingCents:remaining,reason:"Left early",acknowledged:true as const});
+  const first=await sendAttempt(beginAttempt(null,values(5000),key),async request=>{await post(request);throw new TypeError("Failed to fetch");});assert.equal(first.result.state,"uncertain");
+  const refreshed=await review();assert.equal(refreshed.remainingCents,3000);assert.equal(refreshed.refunds[0].requestId,first.pending!.request.requestId);
+  // The refreshed amount must not start a second refund.
+  const retry=beginAttempt(first.pending,values(refreshed.remainingCents),key);assert.deepEqual(retry.request,first.pending!.request);assert.equal((await sendAttempt(retry,post)).result.state,"saved");
+  assert.deepEqual([(await review()).remainingCents,(await review()).refunds.length],[3000,1]);
+});
+test("reopening keeps counted cash, removed cash and a chosen opening until a manager changes them",async()=>{
+  const v=await venue(),day="2026-12-07",next="2026-12-08";await close(v,"2026-12-06",20000,{openingCents:20000});await pay(v,(await sale(v,"ADMISSION",5000)).id,5000,at(day));
+  await close(v,day,24000,{openingCents:19000,removedCents:4000,note:"Opening was $10 light"});await close(v,next,20000);
+  const reopen=async()=>prisma.$transaction(async tx=>reopenDay(tx,v.actor,{id:(await view(v,day)).closeout!.id,reason:"Check",requestId:key()}));
+  await reopen();const {starting,opening}=(await view(v,day)).preview;assert.deepEqual([starting.openingCents,starting.countedCents,starting.removedCents,starting.revision,opening!.cents],[19000,24000,4000,1,20000]);
+  // Values left out of the request keep what was saved. The next day is not disturbed.
+  await close(v,day,24000);const two=(await view(v,day)).closeout!;assert.deepEqual([two.revision,two.openingCents,two.countedCents,two.removedCents,two.differenceCents],[2,19000,24000,4000,0]);assert.equal((await view(v,next)).closeout!.changes.length,0);
+  await reopen();await assert.rejects(close(v,day,24000,{removedCents:0}),/what changed since/);await assert.rejects(close(v,day,23000),/note/);
+  await close(v,day,24000,{removedCents:5000,note:"Deposit was $50"});assert.equal((await view(v,day)).closeout!.removedCents,5000);assert.deepEqual((await view(v,next)).closeout!.changes.map(c=>c.key),["opening"]);
+});
+test("answers saved before split amounts existed still count",async()=>{
+  const v=await venue(),saleId=await wrongEntry(v,5000,5000),again=await pay(v,saleId,5000,at("2026-12-03"));await close(v,"2026-12-03",0,{reentries:{[again]:5000}});
+  const {id,...old}=await prisma.dailyCloseout.findFirstOrThrow({where:{tenantId:v.id}}),snapshot=old.snapshot as {reentries:Record<string,unknown>[]};void id;
+  await prisma.dailyCloseout.create({data:{...old,revision:2,requestId:key(),snapshot:{...snapshot,reentries:snapshot.reentries.map(({earlierCents,...r})=>{void earlierCents;return {...r,earlier:true};})}} as never});
+  assert.equal(net((await view(v,"2026-12-01")).preview.drawer),5000);
 });

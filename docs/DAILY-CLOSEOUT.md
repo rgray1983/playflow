@@ -12,15 +12,17 @@ Launch item 4. Reports has four tabs: Daily sales, Closeout, Attendance and Memb
 
 Opening cash is typed only for a business's first closeout. If a payment is saved while someone is counting, the close is refused, the typed count is kept, and the screen offers the new expected cash.
 
-Expected cash = opening cash + cash payments − corrections of that day's cash − cash refunds + cash added − cash taken out. A correction made on a later day belongs to the drawer that recorded the mistake. If a replacement payment is entered on a later day, the screen asks which drawer held the cash.
+Expected cash = opening cash + cash payments − corrections of that day's cash − cash refunds + cash added − cash taken out. A correction made on a later day belongs to the drawer that recorded the mistake. If a replacement payment is entered on a later day, the screen asks which drawer held the cash, whichever days the correction and replacement fall on. A replacement split over several payments is asked about until the corrected amount is used up, and one payment can be divided between the two days. A payment that replaces entries from two different earlier days is attributed to the first of them.
 
 ## Changes after closing
 
-A closed day is never edited. Database triggers refuse updates and deletions. Payments, refunds and recovered Square payments are still accepted, and the day is flagged by comparing every saved entry, so a swap that leaves the total unchanged is found. A manager reopens the day with a reason and closes it again as a new version. All versions stay viewable.
+A closed day is never edited. Database triggers refuse updates and deletions. Payments, refunds and recovered Square payments are still accepted, and the day is flagged by comparing every saved entry, so a swap that leaves the total unchanged is found. A manager reopens the day with a reason and closes it again as a new version. Counted cash, cash removed for deposit, a changed opening amount and earlier drawer answers are kept from the last version. Changing the counted, removed or opening amount needs a note. All versions stay viewable.
 
 ## Returning cash
 
 Use Return cash beside the original cash payment in Daily sales, a party's Payments tab or a family's payments. Refunds cannot exceed the original payment, and the bill, deposit, booking, attendance and membership stay as they were. Commerce refund rules apply, including the cash method's Allow Refunds setting. Use Correct entry only when money was recorded by mistake. A payment cannot have both.
+
+If the connection drops while a refund is being saved, the form locks to that refund and offers Check original refund. This resends the original request unchanged, so it is saved at most once. The lock survives closing the dialog or reloading the page in the same browser tab.
 
 ## What the figures mean
 
@@ -37,7 +39,7 @@ Tax-included bills save one tax total. If such a bill mixes taxable and untaxed 
 
 ## Exports
 
-CSV, up to 366 days and 10,000 rows. Larger requests are refused, not shortened. Attendance counts have no names. The visit list has a child's first name and last initial. Exports leave out birth dates, contact details, medical notes, waiver content and staff notes.
+Owners and managers only, including payment exports. CSV, up to 366 days and 10,000 rows. Larger requests are refused, not shortened. Attendance counts have no names. The visit list has a child's first name and last initial. Exports leave out birth dates, contact details, medical notes, waiver content and staff notes.
 
 ## Database
 

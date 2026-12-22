@@ -60,23 +60,26 @@ export default function Closeout(){
 }
 
 function CloseForm({data,onChanged,onDone,onOpenDay}:{data:View;onChanged:()=>void;onDone:(text:string)=>void;onOpenDay:(day:string)=>void}){
-  const {preview}=data,{drawer,warnings}=preview,carried=preview.opening?.cents??null;
-  const [counted,setCounted]=useState(""),[typedOpening,setOpening]=useState<string|null>(null),[editOpening,setEditOpening]=useState(false),[removed,setRemoved]=useState(""),[note,setNote]=useState("");
-  const [answers,setAnswers]=useState<Record<string,boolean>>({}),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const {preview}=data,{drawer,warnings,starting}=preview;
+  const typed=(cents:number|null)=>cents===null?"":(cents/100).toFixed(2);
+  const [counted,setCounted]=useState(typed(starting.countedCents)),[typedOpening,setOpening]=useState<string|null>(null),[editOpening,setEditOpening]=useState(false),[removed,setRemoved]=useState(starting.removedCents?typed(starting.removedCents):""),[note,setNote]=useState("");
+  const [answers,setAnswers]=useState<Record<string,string>>(()=>Object.fromEntries(Object.entries(starting.reentries).map(([id,cents])=>[id,typed(cents)]))),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const requestId=useRequestId();
   // Typed amounts survive a refresh, so a payment that lands mid-count never erases the count.
-  const startingCents=carried??data.closeout?.openingCents??null,opening=typedOpening??(startingCents===null?"":(startingCents/100).toFixed(2));
+  const opening=typedOpening??typed(starting.openingCents);
   const openingCents=parseMoney(opening),countedCents=parseMoney(counted),removedCents=removed.trim()?parseMoney(removed):0;
-  const current=Object.fromEntries(preview.reentries.filter(r=>r.id in answers).map(r=>[r.id,answers[r.id]]));
-  const answered=preview.reentries.every(r=>r.id in answers),earlierCents=preview.reentries.filter(r=>answers[r.id]).reduce((sum,r)=>sum+r.amountCents,0);
+  const earlier=preview.reentries.map(r=>({id:r.id,cents:r.id in answers?parseMoney(answers[r.id]):null,limit:r.amountCents}));
+  const answered=earlier.every(r=>r.cents!==null&&r.cents<=r.limit),earlierCents=earlier.reduce((sum,r)=>sum+(r.cents??0),0);
   const activity=drawer.cashReceivedCents+drawer.correctionCents-drawer.cashRefundCents+drawer.cashInCents-drawer.cashOutCents+drawer.movedInCents-earlierCents;
   const expected=openingCents===null?null:openingCents+activity,gap=expected===null||countedCents===null?null:countedCents-expected;
-  const openingChanged=carried!==null&&openingCents!==carried,needsNote=!!gap||openingChanged;
+  const openingChanged=starting.openingCents!==null&&openingCents!==starting.openingCents;
+  const recounted=starting.countedCents!==null&&countedCents!==null&&countedCents!==starting.countedCents,removedChanged=starting.revision!==null&&removedCents!==null&&removedCents!==starting.removedCents;
+  const needsNote=!!gap||openingChanged||recounted||removedChanged;
   const blocked=busy||gap===null||!answered||removedCents===null||(countedCents!==null&&removedCents>countedCents)||needsNote&&!note.trim()||warnings.unresolved>0&&!ack;
   async function submit(event:FormEvent){
     event.preventDefault();
     if(blocked||gap===null)return;
-    const values={day:data.day,countedCents,removedCents,...(carried===null||openingChanged?{openingCents}:{}),note,reentries:current,reviewHash:preview.reviewHash,acknowledgeUnresolved:ack};
+    const values={day:data.day,countedCents,removedCents,openingCents,note,reentries:Object.fromEntries(earlier.map(r=>[r.id,r.cents])),reviewHash:preview.reviewHash,acknowledgeUnresolved:ack};
     setBusy(true);setError("");
     try{await postJson("/api/closeout",{action:"close",...values,requestId:requestId(values)});onDone(`Day closed. ${difference(gap)}.`);}
     catch(e){setError(message(e));setBusy(false);}
@@ -85,9 +88,9 @@ function CloseForm({data,onChanged,onDone,onOpenDay}:{data:View;onChanged:()=>vo
     {error&&<Alert>{error} <button type="button" className="underline" onClick={()=>{setError("");onChanged();}}>Refresh expected cash</button></Alert>}
     {!!warnings.unclosedDays.length&&<Notice><p className="font-semibold">Earlier days with cash are not closed.</p><p>Close them first so opening cash carries forward correctly.</p><div className="flex flex-wrap gap-2">{warnings.unclosedDays.map(d=><button type="button" key={d} className={secondary} onClick={()=>onOpenDay(d)}>{longDay(d)}</button>)}</div></Notice>}
     {warnings.timezoneShift&&<Notice><p>Your business timezone changed since the last closeout. This day may overlap it or leave a gap, so check payments around midnight.</p></Notice>}
-    {carried===null&&<MoneyInput label="Cash in the drawer at the start of the day" value={opening} disabled={busy} onChange={setOpening} help="You only enter this for your first closeout. After that it carries forward."/>}
-    {preview.reentries.map(r=><fieldset key={r.id} className="space-y-2 rounded-xl bg-amber-50 p-4 text-sm"><legend className="float-left mb-2 w-full font-semibold">{dollars(r.amountCents)} from {r.label} replaced a corrected entry from {longDay(r.originalDay)}. When did this cash go in the drawer?</legend>
-      {([[false,"On this day"],[true,"On the earlier day"]] as const).map(([value,label])=><label key={label} className="flex min-h-11 clear-both items-center gap-3"><input type="radio" name={r.id} checked={answers[r.id]===value} disabled={busy} onChange={()=>setAnswers(a=>({...a,[r.id]:value}))}/>{label}</label>)}</fieldset>)}
+    {starting.revision!==null&&<p className="rounded-xl bg-[#F6F0E6] p-4 text-sm">Counted cash and cash removed for deposit are kept from version {starting.revision}. Change them only if they were wrong or you counted again.{starting.note?` Earlier note: ${starting.note}`:""}</p>}
+    {starting.openingCents===null&&<MoneyInput label="Cash in the drawer at the start of the day" value={opening} disabled={busy} onChange={setOpening} help="You only enter this for your first closeout. After that it carries forward."/>}
+    {preview.reentries.map(r=><ReentryQuestion key={r.id} item={r} value={answers[r.id]} disabled={busy} onChange={value=>setAnswers(all=>({...all,[r.id]:value}))}/>)}
     <div className="grid gap-5 md:grid-cols-2">
       <div className="rounded-xl bg-[#F6F0E6] p-5"><p className="text-sm">Expected cash</p><strong className="mt-2 block text-4xl tabular-nums">{expected===null?"—":dollars(expected)}</strong>
         <details className="mt-3 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-semibold">How this was calculated</summary>
@@ -100,18 +103,29 @@ function CloseForm({data,onChanged,onDone,onOpenDay}:{data:View;onChanged:()=>vo
           {drawer.cashInCents!==0&&<MoneyRow label="Cash added" cents={drawer.cashInCents}/>}
           {drawer.cashOutCents!==0&&<MoneyRow label="Cash taken out" cents={-drawer.cashOutCents}/>}
           <MoneyRow strong label="Expected cash" cents={expected??0}/>
-          {carried!==null&&(editOpening?<MoneyInput label="Opening cash" value={opening} disabled={busy} onChange={setOpening} help="Changing this requires a note."/>:<button type="button" className="min-h-11 underline" onClick={()=>setEditOpening(true)}>Opening cash was different</button>)}
+          {starting.openingCents!==null&&(editOpening?<MoneyInput label="Opening cash" value={opening} disabled={busy} onChange={setOpening} help="Changing this requires a note."/>:<button type="button" className="min-h-11 underline" onClick={()=>setEditOpening(true)}>Opening cash was different</button>)}
         </details>
       </div>
-      <div className="space-y-3"><MoneyInput large label="Counted cash" value={counted} disabled={busy} onChange={setCounted} help="Count everything in the drawer, including opening cash."/>
+      <div className="space-y-3"><MoneyInput large label="Counted cash" value={counted} disabled={busy} onChange={setCounted} help={recounted?`Version ${starting.revision} counted ${dollars(starting.countedCents!)}.`:"Count everything in the drawer, including opening cash."}/>
         {gap!==null&&<p role="status" className={`rounded-lg p-3 text-lg font-semibold ${gap===0?"bg-green-50 text-green-900":"bg-amber-100 text-amber-900"}`}>{difference(gap)}</p>}</div>
     </div>
-    {(needsNote||note)&&<label className="block font-semibold">{gap?"What explains the difference?":"Note"}<textarea required={needsNote} maxLength={1000} value={note} disabled={busy} onChange={e=>setNote(e.target.value)} className={input}/><span className="mt-1 block text-sm font-normal text-gray-600">If you cannot explain it, say so. The difference is saved with the closeout.</span></label>}
-    <MoneyInput label="Cash removed for deposit (optional)" value={removed} disabled={busy} onChange={setRemoved} help={countedCents===null||removedCents===null?"The rest carries forward as tomorrow’s opening cash.":removedCents>countedCents?"This is more than the cash you counted.":`${dollars(countedCents-removedCents)} stays in the drawer as the next opening cash.`}/>
+    {(needsNote||note)&&<label className="block font-semibold">{gap?"What explains the difference?":recounted||removedChanged?"What changed since the last closeout?":"Note"}<textarea required={needsNote} maxLength={1000} value={note} disabled={busy} onChange={e=>setNote(e.target.value)} className={input}/><span className="mt-1 block text-sm font-normal text-gray-600">If you cannot explain it, say so. The difference is saved with the closeout.</span></label>}
+    <MoneyInput label="Cash removed for deposit (optional)" value={removed} disabled={busy} onChange={setRemoved} help={removedChanged?`Version ${starting.revision} removed ${dollars(starting.removedCents)}. Changing it also changes the next day’s opening cash.`:countedCents===null||removedCents===null?"The rest carries forward as tomorrow’s opening cash.":removedCents>countedCents?"This is more than the cash you counted.":`${dollars(countedCents-removedCents)} stays in the drawer as the next opening cash.`}/>
     {warnings.unbilledVisits>0&&<p className="text-sm">{warnings.unbilledVisits} admission visit{warnings.unbilledVisits===1?" has":"s have"} no bill yet. You can still close the day.</p>}
     {warnings.unresolved>0&&<label className="flex gap-3 rounded-xl bg-amber-50 p-4 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/><span>{warnings.unresolved} Square payment or refund still needs review. I will follow up in Daily sales. If it changes this day, the closeout will be flagged.</span></label>}
     <button disabled={blocked} className={`${primary} w-full md:w-auto`}>{busy?"Closing…":"Close day"}</button>
   </form>;
+}
+
+/** `value` is the amount already counted in the earlier drawer. */
+function ReentryQuestion({item,value,disabled,onChange}:{item:View["preview"]["reentries"][number];value:string|undefined;disabled:boolean;onChange:(value:string)=>void}){
+  const cents=value===undefined?null:parseMoney(value),[split,setSplit]=useState(cents!==null&&cents>0&&cents<item.amountCents);
+  const options=[{label:"On this day",value:"0.00",checked:!split&&cents===0},{label:`On ${longDay(item.originalDay)}`,value:(item.amountCents/100).toFixed(2),checked:!split&&cents===item.amountCents}];
+  return <fieldset className="space-y-2 rounded-xl bg-amber-50 p-4 text-sm"><legend className="float-left mb-2 w-full font-semibold">{dollars(item.amountCents)} from {item.label} replaces a corrected entry from {longDay(item.originalDay)}. When did this cash go in the drawer?</legend>
+    {options.map(o=><label key={o.label} className="clear-both flex min-h-11 items-center gap-3"><input type="radio" name={item.id} checked={o.checked} disabled={disabled} onChange={()=>{setSplit(false);onChange(o.value);}}/>{o.label}</label>)}
+    <label className="flex min-h-11 items-center gap-3"><input type="radio" name={item.id} checked={split} disabled={disabled} onChange={()=>{setSplit(true);onChange("");}}/>Part on each day</label>
+    {split&&<MoneyInput label={`Amount already in the drawer on ${longDay(item.originalDay)}`} value={value??""} disabled={disabled} onChange={onChange} help={cents!==null&&cents>item.amountCents?"This is more than the payment.":cents!==null?`${dollars(item.amountCents-cents)} counts toward this day.`:undefined}/>}
+  </fieldset>;
 }
 
 function MovementRow({item,locked,when,onChanged}:{item:View["preview"]["movements"][number];locked:boolean;when:(value:string|Date)=>string;onChanged:()=>void}){

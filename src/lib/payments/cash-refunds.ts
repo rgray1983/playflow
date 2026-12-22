@@ -11,7 +11,7 @@ import {PaymentError} from "./rules";
 type DB=Prisma.TransactionClient;
 type Actor={tenantId:string;employeeId:string;name:string;accessRole:string};
 export type CashRefundKind="counter"|"party";
-const refundSelect={orderBy:{refundedAt:"desc" as const},select:{id:true,amountCents:true,reason:true,staffName:true,refundedAt:true,voidedAt:true,voidedBy:true,voidReason:true}};
+const refundSelect={orderBy:{refundedAt:"desc" as const},select:{id:true,requestId:true,amountCents:true,reason:true,staffName:true,refundedAt:true,voidedAt:true,voidedBy:true,voidReason:true}};
 export const activeRefundCents=(refunds:{amountCents:number;voidedAt:Date|null}[])=>refunds.filter(r=>!r.voidedAt).reduce((sum,r)=>sum+r.amountCents,0);
 const dollars=(cents:number)=>`$${(cents/100).toFixed(2)}`;
 

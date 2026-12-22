@@ -14,6 +14,7 @@ const {membershipState}=await import("../src/lib/reports/memberships");
 const {shortName}=await import("../src/lib/reports/attendance");
 const {receiptHTML}=await import("../src/lib/counter/receipt");
 const {closeoutHTML}=await import("../src/lib/closeout/print");
+const {beginAttempt,loadAttempt,saveAttempt,sendAttempt}=await import("../src/lib/payments/refund-attempt");
 const {summarize}=await import("../src/lib/reports/ledger");
 
 test("exports keep money numeric and never run customer text as a formula",()=>{
@@ -68,4 +69,30 @@ test("receipts and printed closeouts show returned cash and escape text",()=>{
 test("report screens and exports never call collections revenue or earnings",()=>{
   const files=[...readdirSync("src/components/reports").map(f=>`src/components/reports/${f}`),"src/app/reports/page.tsx","src/lib/closeout/print.ts","src/lib/reports/exports.ts","src/lib/reports/sale-types.ts","src/lib/reports/labels.ts"];
   for(const file of files)assert.doesNotMatch(readFileSync(file,"utf8"),/\brevenue\b|\bearnings\b/i,file);
+});
+
+const refundValues=(expectedRemainingCents:number,amountCents=2000)=>({kind:"counter" as const,paymentId:"p",amountCents,expectedRemainingCents,reason:"Left early",acknowledged:true as const});
+const answer=(status:number,body:unknown)=>async()=>({status,body});
+test("an uncertain refund keeps its original request even after the remaining amount refreshes",async()=>{
+  let n=0;const id=()=>`request-${++n}`,first=beginAttempt(null,refundValues(5000),id);
+  for(const lost of [async()=>{throw new TypeError("Failed to fetch");},answer(500,{error:"Unable to complete the staff request."}),answer(504,null),answer(200,null)]){
+    const {result,pending}=await sendAttempt(first,lost);assert.equal(result.state,"uncertain");assert.deepEqual(beginAttempt(pending,refundValues(3000,1000),id).request,first.request);
+  }
+  assert.equal(n,1);
+});
+test("only a definite answer releases a refund attempt",async()=>{
+  const attempt=beginAttempt(null,refundValues(5000),()=>"request-1"),uncertain={...attempt,uncertain:true};
+  assert.deepEqual(await sendAttempt(uncertain,answer(200,{saved:true})),{result:{state:"saved"},pending:null});
+  for(const status of [400,409])assert.equal((await sendAttempt(uncertain,answer(status,{error:"No"}))).pending,null);
+  // Being signed out on a retry says nothing about the first try.
+  for(const status of [401,403,404]){assert.equal((await sendAttempt(uncertain,answer(status,{error:"No"}))).result.state,"uncertain");assert.equal((await sendAttempt(attempt,answer(status,{error:"No"}))).result.state,"rejected");}
+});
+test("an unresolved refund survives closing the dialog, for that payment only",()=>{
+  const items=new Map<string,string>(),store={getItem:(k:string)=>items.get(k)??null,setItem:(k:string,v:string)=>{items.set(k,v);},removeItem:(k:string)=>{items.delete(k);}},attempt=beginAttempt(null,refundValues(5000),()=>"request-1");
+  saveAttempt("counter","p",attempt,store);assert.deepEqual(loadAttempt("counter","p",store),{...attempt,uncertain:true});assert.equal(loadAttempt("counter","other",store),null);assert.equal(loadAttempt("party","p",store),null);
+  saveAttempt("counter","p",null,store);assert.equal(loadAttempt("counter","p",store),null);items.set("playflow:cash-refund:counter:p","{broken");assert.equal(loadAttempt("counter","p",store),null);
+});
+test("no report screen can build a payment file in the browser",()=>{
+  for(const file of readdirSync("src/components",{recursive:true}).map(String).filter(f=>f.endsWith(".tsx")))assert.doesNotMatch(readFileSync(`src/components/${file}`,"utf8"),/toCsv/,file);
+  assert.match(readFileSync("src/components/reports/DailySales.tsx","utf8"),/action=\{canExport\?/);assert.equal(hasPermission("FRONT_DESK","reports.export"),false);
 });

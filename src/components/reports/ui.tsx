@@ -39,7 +39,7 @@ export function RangeFields({from,through,onChange}:{from:string;through:string;
   </div>;
 }
 export async function requestJson<T>(url:string,init?:RequestInit):Promise<T>{
-  const response=await fetch(url,{cache:"no-store",...init}),data=await response.json().catch(()=>({}));
+  const response=await fetch(url,{cache:"no-store",...init}).catch(()=>{throw new Error("PlayFlow could not be reached. Check the connection and try again.");}),data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||"Something went wrong. Try again.");
   return data;
 }
