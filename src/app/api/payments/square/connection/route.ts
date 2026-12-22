@@ -1,3 +1,4 @@
+import {assertNoOpenSquareWork} from "@/lib/payments/recovery";
 import {NextResponse} from "next/server";
 import {randomBytes} from "node:crypto";
 import {Prisma} from "@/generated/prisma/client";
@@ -14,7 +15,7 @@ async function post(request:Request){try{
  if(body.action==="mode"){
   await prisma.$transaction(async tx=>{
    await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${staff.tenantId} FOR UPDATE`);
-   if(await tx.providerCheckout.count({where:{tenantId:staff.tenantId,status:{in:["PENDING","REVIEW"]}}}))throw new PaymentError("Resolve pending Square payments before switching environments.",409);
+   await assertNoOpenSquareWork(tx,staff.tenantId);
    const raw=await tx.commerceSettings.findUnique({where:{tenantId:staff.tenantId}}),settings=normalizeCommerceSettings(raw??{}),processorRules={provider:"square",mode,connected:false,accountLabel:""};
    await tx.commerceSettings.upsert({where:{tenantId:staff.tenantId},create:{tenantId:staff.tenantId,...settings,processorRules},update:{processorRules}});
   });return NextResponse.json(await publicConnection(staff.tenantId));
@@ -23,7 +24,7 @@ async function post(request:Request){try{
  if(body.action==="connect"){
   const existing=await prisma.paymentConnection.findUnique({where});if(existing?.accessToken)throw new PaymentError("Disconnect the current Square account before connecting another.",409);
   const state=randomBytes(32).toString("base64url");
-  if(await prisma.providerCheckout.count({where:{tenantId:staff.tenantId,mode,status:{in:["PENDING","REVIEW"]}}}))throw new PaymentError("Resolve pending payments before changing the Square account.",409);
+  await assertNoOpenSquareWork(prisma,staff.tenantId,mode);
   await prisma.paymentConnection.upsert({where,create:{tenantId:staff.tenantId,mode,stateHash:hash(state),stateExpiresAt:new Date(Date.now()+10*60000),stateUserId:staff.authUserId},update:{stateHash:hash(state),stateExpiresAt:new Date(Date.now()+10*60000),stateUserId:staff.authUserId}});
   const url=new URL(`${base(mode)}/oauth2/authorize`);url.search=new URLSearchParams({client_id:c.appId,scope:"MERCHANT_PROFILE_READ PAYMENTS_READ PAYMENTS_WRITE ORDERS_READ ORDERS_WRITE",state,redirect_uri:c.redirectUri,...(mode==="live"?{session:"false"}:{})}).toString();return NextResponse.json({url:url.toString()});
  }
@@ -37,12 +38,12 @@ async function post(request:Request){try{
    await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${staff.tenantId} FOR UPDATE`);
    const current=await tx.paymentConnection.findUniqueOrThrow({where:{id:connection.id}});
    if(current.merchantId!==connection.merchantId||!current.accessToken)throw new PaymentError("The Square authorization changed. Verify the connection again.",409);
-   if(current.locationId!==(location?.id??null)&&await tx.providerCheckout.count({where:{tenantId:staff.tenantId,mode,status:{in:["PENDING","REVIEW"]}}}))throw new PaymentError("Resolve pending payments before changing the payment location.",409);
+   if(current.locationId!==(location?.id??null))await assertNoOpenSquareWork(tx,staff.tenantId,mode);
    await tx.paymentConnection.update({where:{id:connection.id},data:{locationId:location?.id??null,locationLabel:location?.name??null,checkedAt:new Date()}});
   });return NextResponse.json({...await publicConnection(staff.tenantId),locations:options});
  }
  if(body.action==="disconnect"){
-  await prisma.$transaction(async tx=>{await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${staff.tenantId} FOR UPDATE`);if(await tx.providerCheckout.count({where:{tenantId:staff.tenantId,mode,status:{in:["PENDING","REVIEW"]}}}))throw new PaymentError("Resolve pending payments before disconnecting.",409);
+  await prisma.$transaction(async tx=>{await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${staff.tenantId} FOR UPDATE`);await assertNoOpenSquareWork(tx,staff.tenantId,mode);
    await squareRequest(mode,"/oauth2/revoke",`Client ${c.secret}`,{client_id:c.appId,access_token:decrypt(connection.accessToken!),revoke_only_access_token:false});
    await tx.paymentConnection.update({where:{id:connection.id},data:{accessToken:null,refreshToken:null,expiresAt:null,locationId:null,locationLabel:null,merchantId:null,stateHash:null,stateUserId:null}});
   },{timeout:20000});return NextResponse.json(await publicConnection(staff.tenantId));

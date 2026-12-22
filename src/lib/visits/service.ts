@@ -11,9 +11,10 @@ export function visitRequestId(value:unknown){if(typeof value!=="string"||!/^[A-
 export function recordId(value:unknown,label:string){if(typeof value!=="string"||!value||value.length>100)throw new FormError(`Choose ${label}.`);return value;}
 export async function lockVisits(tx:DB,tenantId:string){await tx.$queryRaw(Prisma.sql`SELECT id FROM "Tenant" WHERE id=${tenantId} FOR UPDATE`);}
 export function validCoverageWhere(tenantId:string,familyId:string,now=new Date()):Prisma.WaiverChildWhereInput{return{status:"VALID",signedAt:{not:null},waiver:{tenantId,familyId,kind:"LIABILITY",status:"VALID",signedAt:{not:null},version:{not:null},OR:[{expiresAt:null},{expiresAt:{gt:now}}]}};}
-export type RecordedMembership={id:string;tenantId:string;familyId:string;childId:string|null;name:string;status:string;startsAt:Date;endsAt:Date|null;termsSnapshot?:unknown;visitCreditAdjustment?:number;membershipPlan:{id:string;tenantId:string;name:string;visitLimit:number|null}|null};
+export type RecordedMembership={id:string;tenantId:string;familyId:string;childId:string|null;name:string;status:string;startsAt:Date;endsAt:Date|null;termsSnapshot?:unknown;visitCreditAdjustment?:number;paymentSuspended?:boolean;membershipPlan:{id:string;tenantId:string;name:string;visitLimit:number|null}|null};
 export async function membershipUse(tx:DB,membership:RecordedMembership,tenantId:string,familyId:string,childId:string,now=new Date()){
   if(membership.tenantId!==tenantId||membership.familyId!==familyId||(membership.childId&&membership.childId!==childId))return {eligible:false,reason:"Not assigned to this child or family.",remaining:null,used:0};
+  if(membership.paymentSuspended)return{eligible:false,reason:"Membership payment was corrected and its bill needs settlement.",remaining:null,used:0};
   if(membership.status!=="ACTIVE")return{eligible:false,reason:`Membership is ${membership.status.toLowerCase()}.`,remaining:null,used:0};
   if(membership.startsAt>now||membership.endsAt&&membership.endsAt<=now)return{eligible:false,reason:"Membership is outside its recorded dates.",remaining:null,used:0};
   const balance=await membershipBalance(tx,membership);

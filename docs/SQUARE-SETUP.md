@@ -18,7 +18,7 @@ In the Square Developer Console, register this OAuth callback using the exact co
 
 `https://YOUR_APP_ORIGIN/api/payments/square/callback`
 
-Configure `payment.created` and `payment.updated` webhooks separately for each environment:
+Configure `payment.created`, `payment.updated`, `refund.created` and `refund.updated` webhooks separately for each environment:
 
 - `https://YOUR_APP_ORIGIN/api/payments/square/webhook?mode=sandbox`
 - `https://YOUR_APP_ORIGIN/api/payments/square/webhook?mode=live`
@@ -62,7 +62,7 @@ A durable ProviderCheckout is reserved under the business lock before calling Sq
 
 Only a COMPLETED payment with the exact reference, location, USD amount and no refund can post to the original ledger. Webhooks are signature-checked, then the payment is retrieved directly from Square before settlement. Duplicate responses settle once.
 
-If payment succeeds after a hold expires or its saved rules change, the attempt is retained as REVIEW with its Square payment reference. Do not collect again. A manager must reconcile the funds and booking; refunds and automatic review resolution are not implemented. No automatic booking confirmation or email is introduced by this change.
+If payment succeeds after a hold expires or its saved rules change, the attempt is retained as REVIEW with its Square payment reference. Do not collect again. A manager can use Reports → Payment recovery, or Payment history on a party/family, to recheck original Square proof and retry allocation. Unallocatable received funds can be returned through the refund review. A full completed return releases the case as REFUNDED without pretending its bill was paid. Unknown/offline reader attempts remain unresolved until Square supplies online proof; no local mark-paid/assume-failed bypass is provided. See PAYMENT-RECOVERY.md for exact effects and owner acceptance.
 
 ## Primary references
 
@@ -71,3 +71,7 @@ If payment succeeds after a hold expires or its saved rules change, the attempt 
 - https://developer.squareup.com/docs/web-payments/take-card-payment
 - https://developer.squareup.com/reference/square/payments-api/CreatePayment
 - https://developer.squareup.com/docs/webhooks/step3validate
+
+## Item 3 refund/correction acceptance
+
+The original database has the payment-recovery migration applied. Automated refund fixtures do not prove that a connected Sandbox refund completed. Use existing development-only Sandbox checkouts for partial then remaining refunds, verify Square status, and check Reports/receipt totals without changing the settled bill or membership rights. Cash-entry reversals are corrections of records, not actual returns of money. Older uncertain refunds cannot be cancelled as unsubmitted. Current owners/managers control financial actions; refund policy toggles govern new Square requests. Live/iPad/Reader and full closeout acceptance remain on the later launch checklist.
