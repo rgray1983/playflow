@@ -1,27 +1,34 @@
 "use client";
-import Link from "next/link";
 import {useEffect,useState} from "react";
 import {useStaffIdentity} from "@/components/StaffIdentity";
-import {dollars} from "@/lib/counter/receipt";
-import type {dailyReport} from "@/lib/reports/daily";
-import RefundDialog from "@/components/payments/RefundDialog";
-import ManualCorrectionDialog from "@/components/payments/ManualCorrectionDialog";
-import PaymentRecoveryPanel from "@/components/payments/PaymentRecoveryPanel";
-type Report=Awaited<ReturnType<typeof dailyReport>>;
+import Attendance from "@/components/reports/Attendance";
+import Closeout from "@/components/reports/Closeout";
+import DailySales from "@/components/reports/DailySales";
+import Memberships from "@/components/reports/Memberships";
+import {addDays,localDay} from "@/lib/calendar/dates";
+
+const tabs=[
+  {key:"sales",label:"Daily sales",permission:"payments.write"},
+  {key:"closeout",label:"Closeout",permission:"closeout.manage"},
+  {key:"attendance",label:"Attendance",permission:"reports.export"},
+  {key:"memberships",label:"Memberships",permission:"reports.export"},
+] as const;
+type Tab=typeof tabs[number]["key"];
+
 export default function Reports(){
- const [data,setData]=useState<Report|null>(null),[day,setDay]=useState(""),[mode,setMode]=useState("live"),[revision,setRevision]=useState(0),[error,setError]=useState(""),[refund,setRefund]=useState(""),[correction,setCorrection]=useState<{kind:"counter"|"party";paymentId:string}|null>(null);
- const canManage=useStaffIdentity()?.staff.permissions.includes("payments.refund");
- useEffect(()=>{const c=new AbortController();fetch(`/api/reports?${new URLSearchParams({...(day?{day}:{}),mode})}`,{cache:"no-store",signal:c.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to load reports.");if(!c.signal.aborted){setData(d);setError("");}}).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[day,mode,revision]);
- const payments=data?[...data.counterPayments.map(p=>({id:p.id,label:p.sale.family.name,kind:p.reversalOfId?"Entry correction":"Counter",source:"counter" as const,amount:p.amountCents,method:p.methodLabel,date:p.collectedAt,canReverse:p.amountCents>0&&!p.providerMode&&!p.providerCheckoutId&&!p.reversalOfId})),...data.partyPayments.map(p=>({id:p.id,label:p.party.title,kind:p.reversalOfId?"Entry correction":p.purpose==="DEPOSIT"?"Party deposit":"Party balance",source:"party" as const,amount:p.amountCents,method:p.method,date:p.collectedAt,canReverse:p.amountCents>0&&!p.providerMode&&!p.providerCheckoutId&&!p.reversalOfId}))]:[];
- function changed(){setRevision(n=>n+1);}
- function download(){if(!data)return;const rows=[["Payment ID","Type","Customer / party","Amount USD","Method","Collected at","Report mode"],...payments.map(p=>[p.id,p.kind,p.label,(p.amount/100).toFixed(2),p.method,new Date(p.date).toISOString(),data.mode])];const csv=rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""').replace(/^[=+@-]/," '$&")+'"').join(",")).join("\r\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download=`playflow-collections-${data.day}-${data.mode}.csv`;a.click();URL.revokeObjectURL(url);}
- return <section className="public-scroll min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-[#1E293B] sm:p-7"><div className="mx-auto max-w-6xl space-y-5">
-  <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-semibold">Sales & payments</h1><p className="mt-2 text-sm">Collections by payment date in {data?.timezone??"your business timezone"}. Deposits count once when received.</p></div><div className="flex flex-wrap gap-3"><label>Date<input type="date" value={day||data?.day||""} onChange={e=>setDay(e.target.value)} className="ml-2 rounded-lg border p-2"/></label><label>Mode<select value={mode} onChange={e=>{setMode(e.target.value);setData(null);}} className="ml-2 rounded-lg border p-2"><option value="live">Live + manually recorded</option><option value="sandbox">Sandbox tests only</option></select></label><button className="rounded-lg border bg-white p-2" onClick={changed}>Refresh</button></div></header>
-  {mode==="sandbox"&&<p className="rounded-xl bg-amber-100 p-4 font-semibold">Sandbox: simulated payments and refunds. No real money.</p>}{error&&<p role="alert" className="rounded-xl bg-white p-4 text-red-700">{error}</p>}
-  {data&&<><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[["Recorded collections",data.summary.grossCents],["Completed refunds",data.summary.refundCents],["Net collected",data.summary.netCents],["Needs payment review",data.pending]].map(([name,value],i)=><article key={name} className="rounded-xl bg-white p-5"><p className="text-sm">{name}</p><strong className="mt-2 block text-2xl">{i===3?value:dollars(Number(value))}</strong></article>)}</div><p className="text-sm">Counter: {dollars(data.summary.counterCents)} · Parties: {dollars(data.summary.partyCents)} · Verified unallocated Square funds: {dollars(data.summary.unallocatedCents??0)}. Entry reversals reduce recorded collections on the correction date; actual refunds are subtracted separately. Totals include all matching entries; tables and CSV show up to 100 rows per source. These are cash collections before Square fees, rather than recognized revenue or a bank settlement report.</p>
-  <section className="space-y-4 rounded-xl bg-white p-5"><div className="flex justify-between gap-3"><h2 className="text-xl font-semibold">Payment activity</h2><button onClick={download} className="underline">Export displayed payments</button></div>{!payments.length?<p>No collections for this date and mode.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Customer / party","Type","Method","Amount",...(canManage?["Review"]:[])].map(s=><th key={s} className="p-3">{s}</th>)}</tr></thead><tbody>{payments.map(p=><tr key={p.id} className="border-t"><td className="p-3">{p.label}<p className="text-xs text-gray-500">{p.id}</p></td><td className="p-3">{p.kind}</td><td className="p-3">{p.method}</td><td className="p-3">{dollars(p.amount)}</td>{canManage&&<td className="p-3">{p.canReverse&&<button className="underline" onClick={()=>setCorrection({kind:p.source,paymentId:p.id})}>Correct entry</button>}</td>}</tr>)}</tbody></table></div>}</section>
-  <section className="space-y-3 rounded-xl bg-white p-5"><h2 className="text-xl font-semibold">Square receipts & refunds</h2><p className="text-sm">Refunds go to the original payment method. They keep the bill settled and do not cancel bookings, attendance or memberships. Use a financial correction only for money recorded incorrectly, rather than money being returned.</p>{!data.checkouts.length&&<p>No completed Square checkouts started on this date. Older receipts are available from a party or family’s Payment history.</p>}{data.checkouts.map(c=><article key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"><div><strong>{dollars(c.amountCents)}</strong> · {c.channel==="READER"?"Reader":"Card"}<p className="break-all text-xs">{c.id}</p><p>Refunded / reserved: {dollars(c.refunds.filter(r=>["PENDING","COMPLETED","REVIEW"].includes(r.status)).reduce((n,r)=>n+r.amountCents,0))}</p></div><div className="flex gap-4">{c.receiptUrl&&<a href={c.receiptUrl} target="_blank" rel="noopener noreferrer" className="underline">Square receipt</a>}{canManage&&<button onClick={()=>setRefund(c.id)} className="underline">Review / issue refund</button>}</div></article>)}{data.refunds.map(r=><article key={r.id} className="rounded-lg border p-3 text-sm"><p>{dollars(r.amountCents)} · {r.status} · {r.reason||"No note"}</p><p>{r.staffName}</p>{canManage&&<button onClick={()=>setRefund(r.checkoutId)} className="mt-2 underline">Review original refund</button>}</article>)}</section>
-  {canManage&&<PaymentRecoveryPanel mode={mode} refreshKey={revision} onChanged={changed}/>}
-  <section className="space-y-3 rounded-xl bg-white p-5"><h2 className="text-xl font-semibold">Unpaid operational balances</h2><p className="text-sm">Up to 100 open records across all dates and payment modes, including completed parties whose payment entry was corrected. Expired holds and cancelled parties are excluded. Today’s parties missing a rental agreement: {data.missingAgreements}.</p>{!data.unpaid.length?<p>No open balances.</p>:data.unpaid.map(u=><Link key={u.id} href={u.kind==="party"?`/parties/${u.id}`:"/pos"} className="flex justify-between gap-3 rounded-lg border p-3 text-sm"><span>{u.label} · {u.kind}</span><strong>{dollars(u.dueCents)}</strong></Link>)}</section></>}
- </div>{refund&&<RefundDialog checkoutId={refund} onClose={()=>setRefund("")} onChanged={changed}/>} {correction&&<ManualCorrectionDialog {...correction} onClose={()=>setCorrection(null)} onChanged={changed}/>}</section>;
+  const identity=useStaffIdentity(),[tab,setTab]=useState<Tab>("sales");
+  useEffect(()=>{const requested=new URLSearchParams(window.location.search).get("tab"),found=tabs.find(t=>t.key===requested);if(found)Promise.resolve(found.key).then(setTab);},[]);
+  const visible=tabs.filter(t=>identity?.staff.permissions.includes(t.permission)),active=visible.find(t=>t.key===tab)??visible[0];
+  function choose(key:Tab){setTab(key);window.history.replaceState(null,"",key==="sales"?"/reports":`/reports?tab=${key}`);}
+  const today=identity?localDay(new Date(),identity.business.timezone):"";
+  return <section className="public-scroll min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-[#1E293B] sm:p-7"><div className="mx-auto max-w-6xl space-y-5">
+    <h1 className="text-3xl font-semibold">Reports</h1>
+    {!identity?<p role="status">Loading reports…</p>:!active?<p className="rounded-xl bg-white p-5">Your role does not include reports. Ask an owner or manager if you need access.</p>:<>
+      {visible.length>1&&<nav aria-label="Report sections" className="flex flex-wrap gap-2">{visible.map(t=><button key={t.key} aria-current={t.key===active.key?"page":undefined} onClick={()=>choose(t.key)} className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold ${t.key===active.key?"bg-[#1E293B] text-white":"border bg-white"}`}>{t.label}</button>)}</nav>}
+      {active.key==="sales"&&<DailySales/>}
+      {active.key==="closeout"&&<Closeout/>}
+      {active.key==="attendance"&&<Attendance initial={{from:addDays(today,-6),through:today}}/>}
+      {active.key==="memberships"&&<Memberships initial={{from:`${today.slice(0,8)}01`,through:today}}/>}
+    </>}
+  </div></section>;
 }

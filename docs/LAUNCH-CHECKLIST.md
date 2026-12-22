@@ -54,7 +54,9 @@ Owner preview acceptance recorded November 28. Database evidence matched the con
 
 Validation: 504 automated tests, changed-source lint and production build pass. The additive migration is applied to the original development database. No customer booking/payment was modified or actual email sent by the agent. See [BOOKING-CHANGES.md](BOOKING-CHANGES.md).
 
-## 3. Finish payment corrections and recovery — IN PROGRESS / PREVIEW ACCEPTANCE
+## 3. Finish payment corrections and recovery — MERGED DECEMBER 22, 2026
+
+The owner merged PR #4 on December 22. The unticked owner checks below were not individually reported when it was merged, so they stay open for the release checks in item 8.
 
 - [x] Implement shared Square partial/full refund review with durable reservation/idempotency, original source verification and Commerce rules.
 - [x] Implement owner/manager correction of incorrectly recorded manual payments using retained original records and linked reversals.
@@ -70,12 +72,16 @@ The owner selected: refunds keep original bills settled; reversing an entry reco
 
 Done when a cashier's mistake, a cancellation or a lost provider response has a clear, safe recovery path. Item 3 is not complete until owner preview acceptance; direct external reimbursements after a failed Square refund and physical offline-reader proof require the documented external/provider process.
 
-## 4. Finish daily closeout and useful reports — QUEUED
+## 4. Finish daily closeout and useful reports — IN PROGRESS / DRAFT PR REVIEW
 
-- [ ] Cash reconciliation/closeout and payment-method totals.
-- [ ] Consistent collections, refund and outstanding-balance reporting.
-- [ ] Required attendance/membership exports and clear export limits.
-- [ ] Reconcile representative mixed admissions, snacks, memberships and party payments without counting deposits twice.
+- [x] Implement cash reconciliation/closeout, linked cash refunds and payment-method totals.
+- [x] Implement one shared calculation for collections, refunds and outstanding balances.
+- [x] Implement attendance/membership reports and exports with clear limits.
+- [x] Reconcile mixed admissions, snacks, memberships and party payments with synthetic data, without counting deposits twice.
+- [ ] Apply the additive migration to the original development database (needs owner approval).
+- [ ] Owner acceptance on the configured testing preview, including a closeout on the front-desk iPad.
+
+See [DAILY-CLOSEOUT.md](DAILY-CLOSEOUT.md).
 
 ## 5. Finish the everyday staff and parent workflows — QUEUED
 

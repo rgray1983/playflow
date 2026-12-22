@@ -32,7 +32,7 @@ export async function productCartQuote(tx:DB,staff:VisitStaff,input:Record<strin
  if(new Set(custom.map(c=>c.id)).size!==custom.length)throw new FormError("List each custom item only once.");
  const rows=products.length?await tx.counterProduct.findMany({where:{tenantId:staff.tenantId,active:true,id:{in:products.map(p=>p.productId)}}}):[];
  if(rows.length!==products.length)throw new FormError("A selected product is unavailable. Refresh the catalog.",409);
- const lines=products.map(p=>{const row=rows.find(r=>r.id===p.productId)!;return{id:`product:${row.id}`,label:`${p.quantity} × ${row.name}`,priceCents:row.priceCents*p.quantity,profile:"retail"};}).concat(custom.map(c=>({id:`custom:${c.id}`,label:`${c.quantity} × ${c.name}`,priceCents:c.amountCents*c.quantity,profile:c.profile})));
+ const lines=products.map(p=>{const row=rows.find(r=>r.id===p.productId)!;return{id:`product:${row.id}`,label:`${p.quantity} × ${row.name}`,priceCents:row.priceCents*p.quantity,profile:"retail",category:row.category as string|undefined};}).concat(custom.map(c=>({id:`custom:${c.id}`,label:`${c.quantity} × ${c.name}`,priceCents:c.amountCents*c.quantity,profile:c.profile,category:undefined})));
  const settings=normalizeCommerceSettings(await tx.commerceSettings.findUnique({where:{tenantId:staff.tenantId}})??{}),quote=quoteMixedCounter(lines,settings);
  return{quote,products,custom,quoteHash:signingHash({products,custom,quote})};
 }
